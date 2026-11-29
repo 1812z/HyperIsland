@@ -67,13 +67,12 @@ object TempHiddenBehaviorHook : BaseHook() {
         val clazz = runCatching { classLoader.loadClass(WINDOW_VIEW_CONTROLLER_CLASS) }.getOrNull()
             ?: return false
         var count = 0
-        hookBooleanMethod(module, clazz, "lockScreen", HideBehavior.SCREEN_LOCKED) { count++ }
-        hookBooleanMethod(module, clazz, "notificationAppearance", HideBehavior.NOTIFICATION_CENTER) { count++ }
         hookStatusBarAppearance(module, clazz) { count++ }
         hookBooleanMethod(module, clazz, "screenPinningActive", HideBehavior.SCREEN_PINNING) { count++ }
         hookCanEnterAppState(module, clazz) { count++ }
-        hookNotificationPanelExpandHeightChanged(module, clazz) { count++ }
-        hookCommandQueueDisable(module, clazz) { count++ }
+        runCatching { TempHideSceneHook(clazz).install(module) }
+            .onSuccess { count += it }
+            .onFailure { logError(module, "scene hide hooks unavailable: ${it.message}") }
         log(module) { "hooked windowViewController temp hide methods=$count" }
         return count > 0
     }
@@ -157,63 +156,6 @@ object TempHiddenBehaviorHook : BaseHook() {
             }
     }
 
-    private fun hookNotificationPanelExpandHeightChanged(
-        module: XposedModule,
-        clazz: Class<*>,
-        onHooked: () -> Unit,
-    ) {
-        clazz.declaredMethods
-            .filter {
-                it.name == "notificationPanelExpandHeightChanged" &&
-                    it.parameterCount == 2 &&
-                    it.parameterTypes[0] == Float::class.javaPrimitiveType &&
-                    it.parameterTypes[1] == Float::class.javaPrimitiveType
-            }
-            .forEach { method ->
-                module.profiledHook("TempHiddenBehaviorHook", method).intercept { chain ->
-                    if (invokingWithFilteredArgs.get() == true) return@intercept chain.proceed()
-                    // 模块自己发起的临时隐藏（例如截屏时隐藏超级岛）不受场景开关约束，直接放行。
-                    if (TempHideOverride.isActive()) return@intercept chain.proceed()
-                    val expandHeight = chain.args.getOrNull(0) as? Float
-                    val expandThresh = chain.args.getOrNull(1) as? Float
-                    val blocked = expandHeight != null && expandHeight > 0f && !HideBehavior.NOTIFICATION_CENTER.enabled()
-                    log(module) { "DynamicIslandWindowViewController.notificationPanelExpandHeightChanged expandHeight=$expandHeight notificationCenterEnabled=${HideBehavior.NOTIFICATION_CENTER.enabled()} blocked=$blocked" }
-                    if (blocked && expandThresh != null) {
-                        invokeWithFilteredArgs(method, chain.thisObject, 0f, expandThresh)
-                    } else {
-                        chain.proceed()
-                    }
-                }
-                onHooked()
-            }
-    }
-
-    private fun hookCommandQueueDisable(
-        module: XposedModule,
-        clazz: Class<*>,
-        onHooked: () -> Unit,
-    ) {
-        clazz.declaredMethods
-            .filter { it.name == "commandQueueDisable" && it.parameterCount == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType }
-            .forEach { method ->
-                module.profiledHook("TempHiddenBehaviorHook", method).intercept { chain ->
-                    if (invokingWithFilteredArgs.get() == true) return@intercept chain.proceed()
-                    // 模块自己发起的临时隐藏（例如截屏时隐藏超级岛）不受场景开关约束，直接放行。
-                    if (TempHideOverride.isActive()) return@intercept chain.proceed()
-                    val original = chain.args.getOrNull(0) as? Int
-                    val notificationIconsDisabled = original != null && (original and 0x200000) != 0
-                    val blocked = notificationIconsDisabled && !HideBehavior.NOTIFICATION_CENTER.enabled()
-                    log(module) { "DynamicIslandWindowViewController.commandQueueDisable original=$original notificationCenterEnabled=${HideBehavior.NOTIFICATION_CENTER.enabled()} blocked=$blocked" }
-                    if (blocked) {
-                        invokeWithFilteredArgs(method, chain.thisObject, original and 0x200000.inv())
-                    } else {
-                        chain.proceed()
-                    }
-                }
-                onHooked()
-            }
-    }
-
     private fun invokeWithFilteredArgs(method: Method, target: Any?, vararg args: Any?): Any? {
         invokingWithFilteredArgs.set(true)
         return try {
@@ -229,8 +171,6 @@ object TempHiddenBehaviorHook : BaseHook() {
     private enum class HideBehavior(private val prefKey: String) {
         SCREEN_PINNING("pref_temp_hide_screen_pinning"),
         FULLSCREEN("pref_temp_hide_fullscreen"),
-        SCREEN_LOCKED("pref_temp_hide_screen_locked"),
-        NOTIFICATION_CENTER("pref_temp_hide_notification_center"),
         FOREGROUND_APP("pref_temp_hide_foreground_app");
 
         fun enabled(): Boolean = ConfigManager.getBoolean(prefKey, true)
