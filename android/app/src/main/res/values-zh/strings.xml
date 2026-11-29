@@ -1279,4 +1279,6 @@
     <string name="debug_performance_hot_hooks">Hook 主线程耗时排行</string>
     <string name="debug_performance_hook_summary">调用 %1$d 次 · 主线程累计 %2$.2f ms\n单次回调最长 %3$.2f ms · 完整调用最长 %4$.2f ms</string>
     <string name="debug_performance_limits">帧间隔和迟到反映主线程调度，不是 GPU 完成时间。回调耗时扣除了 chain.proceed，直接嵌套调用可能重叠，异步任务不在测量内。时间相关性不能直接证明哪个 Hook 导致卡顿；可在 Hook 管理中停用疑似 Hook、重启系统界面后对比采集。报告保留数量有限的近期慢调用与动画事件，不记录通知正文。</string>
+    <string name="material_media_section">媒体卡片</string>
+    <string name="material_media_background_override">启用媒体卡片背景覆盖</string>
 </resources>

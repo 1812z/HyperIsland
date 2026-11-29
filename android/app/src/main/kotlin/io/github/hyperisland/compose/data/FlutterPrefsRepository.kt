@@ -3,6 +3,7 @@ package io.github.hyperisland.compose.data
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.hyperisland.utils.IslandBehaviorConfig
+import io.github.hyperisland.utils.IslandMediaBackgroundConfig
 import io.github.hyperisland.utils.SoftGlassSceneBrightnessConfig
 import io.github.hyperisland.compose.data.channel.ChannelSettings
 import io.github.hyperisland.compose.data.channel.ChannelSettingsPatch
@@ -132,6 +133,13 @@ class FlutterPrefsRepository(context: Context) {
         PREFS_NAME,
         Context.MODE_PRIVATE,
     )
+
+    fun mediaBackgroundOverride(): Boolean =
+        getBoolean(IslandMediaBackgroundConfig.KEY, IslandMediaBackgroundConfig.DEFAULT)
+
+    fun setMediaBackgroundOverride(enabled: Boolean) {
+        putBoolean(IslandMediaBackgroundConfig.KEY, enabled)
+    }
 
     fun getBoolean(key: String, default: Boolean = false): Boolean =
         runCatching { prefs.getBoolean(storageKey(key), default) }.getOrDefault(default)

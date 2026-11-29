@@ -126,6 +126,7 @@ object IslandBackgroundHook : BaseHook() {
     )
     /** 在 updateDarkLightMode → setDrawable 调用链中传递岛类型 */
     private val islandTypeHolder = ThreadLocal<IslandType>()
+    private val stateOwner = ThreadLocal<Any>()
 
     /** 上一次确定的岛类型（在 islandTypeHolder 被清除后供其他 hook 使用） */
     @Volatile
@@ -149,6 +150,13 @@ object IslandBackgroundHook : BaseHook() {
     private val suppressedSystemDrawables = Collections.synchronizedMap(
         WeakHashMap<View, Drawable>()
     )
+    private val replacedSystemDrawables = Collections.synchronizedMap(
+        WeakHashMap<View, ReplacedDrawable>()
+    )
+    private val clearedSharedLayers = Collections.synchronizedSet(
+        Collections.newSetFromMap(WeakHashMap<Any, Boolean>())
+    )
+    private data class ReplacedDrawable(val stock: Drawable?, val custom: WeakReference<Drawable>)
 
     /** 缓存圆角半径，运行时不会变 */
     @Volatile
@@ -270,6 +278,13 @@ object IslandBackgroundHook : BaseHook() {
                 // preferring the old field misclassifies DEFAULT EXPAND as the previous BIG/SOFT.
                 val type = getCurrentIslandType()
                     ?: bgView?.let(::resolveTypeForBackgroundView)
+                if (usesSystemBackground(bgView)) {
+                    bgView?.let {
+                        suppressedSystemDrawables.remove(it)
+                        replacedSystemDrawables.remove(it)
+                    }
+                    return@intercept chain.proceed()
+                }
 
                 // updateDarkLightMode() creates dynamic_island_background_big_island_dark
                 // when another island disappears and BIG is re-asserted. Reject that
@@ -278,14 +293,15 @@ object IslandBackgroundHook : BaseHook() {
                 if (chain.args.getOrNull(0) is Drawable && type != null &&
                     isSystemSoftGlass(type)
                 ) {
-                    if (bgView != null) {
-                        suppressedSystemDrawables[bgView] = chain.args[0] as Drawable
-                    }
+                    if (bgView != null) rememberSuppressedSystemDrawable(bgView, chain.args[0] as Drawable)
                     return@intercept null
                 }
 
                 val result = chain.proceed()
-                if (bgView != null) suppressedSystemDrawables.remove(bgView)
+                if (bgView != null) {
+                    suppressedSystemDrawables.remove(bgView)
+                    replacedSystemDrawables.remove(bgView)
+                }
 
                 if (type != null && shouldOwnOuterDrawable(type)) {
                     val context = try { bgView?.context } catch (_: Exception) { null }
@@ -305,7 +321,10 @@ object IslandBackgroundHook : BaseHook() {
                                 type == IslandType.EXPAND,
                                 type.name,
                             )
-                            if (bgView != null) setWeakCallback(renderDrawable, bgView)
+                            if (bgView != null) {
+                                rememberReplacedDrawable(bgView, chain.args.getOrNull(0) as? Drawable, renderDrawable)
+                                setWeakCallback(renderDrawable, bgView)
+                            }
                             drawableField.set(chain.thisObject, renderDrawable)
                         } catch (e: Exception) {
                             logError(module, "Reflection set drawable failed: ${e.message}")
@@ -325,6 +344,15 @@ object IslandBackgroundHook : BaseHook() {
         } catch (e: Throwable) {
             logError(module, "Failed to hook setDrawable: ${e.message}")
         }
+    }
+
+    internal fun usesSystemBackground(backgroundView: View?, typeName: String? = null): Boolean {
+        if (MediaCardBackgroundPolicy.overrideEnabled()) return false
+        val type = typeName ?: islandTypeHolder.get()?.name
+            ?: backgroundView?.let(::resolveTypeForBackgroundView)?.name
+        if (type != IslandType.EXPAND.name) return false
+        val owner = stateOwner.get() ?: (backgroundView as? ViewGroup)?.let(::findRealContentView)
+        return MediaCardBackgroundPolicy.usesSystemBackground(type, owner)
     }
 
     private fun resolveTypeForBackgroundView(backgroundView: View): IslandType? {
@@ -446,6 +474,7 @@ object IslandBackgroundHook : BaseHook() {
 
                 if (type != null) {
                     islandTypeHolder.set(type)
+                    chain.thisObject?.let(stateOwner::set)
                     lastIslandType = type
                 }
 
@@ -454,9 +483,11 @@ object IslandBackgroundHook : BaseHook() {
                     // OS4's real container starts with dynamic_island_background from XML.
                     // Restored islands can become visible without an IslandPropertyUpdater
                     // frame, so remove that initial host in the first state transaction.
-                    if (type != null && clearOs4InitialLayers && shouldClearSharedMask(type)
+                    if (type != null && clearOs4InitialLayers && shouldClearSharedMask(type) &&
+                        !MediaCardBackgroundPolicy.usesSystemBackground(type.name, chain.thisObject)
                     ) {
                         val contentView = chain.thisObject
+                        if (contentView != null) noteClearedSharedLayers(contentView)
                         runCatching { containerMethod?.invoke(contentView) as? View }
                             .getOrNull()
                             ?.let { clearSharedContainer(it, type) }
@@ -467,6 +498,7 @@ object IslandBackgroundHook : BaseHook() {
                     result
                 } finally {
                     islandTypeHolder.remove()
+                    stateOwner.remove()
                 }
             }
 
@@ -502,7 +534,9 @@ object IslandBackgroundHook : BaseHook() {
             module.profiledHook("IslandBackgroundHook", alphaMethod).intercept { chain ->
                 val type = getCurrentIslandType()
 
-                if (type != null && shouldClearMaskForType(type)) {
+                if (type != null && shouldClearMaskForType(type) &&
+                    !usesSystemBackground(chain.thisObject as? View)
+                ) {
                     val bgView = chain.thisObject
                     try {
                         val alphaField = getCachedField(backgroundAlphaFieldCache, bgViewClass, "backgroundAlpha")
@@ -582,13 +616,54 @@ object IslandBackgroundHook : BaseHook() {
             "EXPAND" -> IslandType.EXPAND
             else -> return
         }
-        if (!hasCommittedVisual(contentView, type)) return
+        if (MediaCardBackgroundPolicy.usesSystemBackground(type.name, contentView) ||
+            !hasCommittedVisual(contentView, type)
+        ) return
+        noteClearedSharedLayers(contentView)
         runCatching {
             contentView.javaClass.getMethod("getContainer").invoke(contentView) as? View
         }.getOrNull()?.let { clearSharedContainer(it, type) }
         runCatching {
             contentView.javaClass.getMethod("getMask").invoke(contentView) as? View
         }.getOrNull()?.let(::clearMaskForView)
+    }
+
+    internal fun rememberSuppressedSystemDrawable(backgroundView: View, drawable: Drawable) {
+        suppressedSystemDrawables[backgroundView] = drawable
+    }
+
+    private fun rememberReplacedDrawable(backgroundView: View, stock: Drawable?, custom: Drawable) {
+        val previous = replacedSystemDrawables[backgroundView]
+        val original = if (previous != null && previous.custom.get() === stock) previous.stock else stock
+        replacedSystemDrawables[backgroundView] = ReplacedDrawable(original, WeakReference(custom))
+    }
+
+    internal fun restoreMediaOuterDrawable(backgroundView: View) {
+        restoreSuppressedSystemDrawable(backgroundView)
+        val replacement = replacedSystemDrawables.remove(backgroundView) ?: return
+        val field = getCachedField(drawableFieldCache, backgroundView.javaClass, "drawable") ?: return
+        val custom = replacement.custom.get() ?: return
+        runCatching {
+            if (field.get(backgroundView) === custom) {
+                field.set(backgroundView, replacement.stock)
+                backgroundView.invalidate()
+            }
+        }
+    }
+
+    internal fun restoreMediaSharedLayers(contentView: Any) {
+        if (!clearedSharedLayers.remove(contentView)) return
+        runCatching {
+            val delegate = contentView.javaClass.getMethod("getAnimatorDelegate").invoke(contentView)
+                ?: return@runCatching
+            delegate.javaClass.getMethod("containerScheduleUpdate").invoke(delegate)
+        }
+    }
+
+    private fun noteClearedSharedLayers(contentView: Any) {
+        synchronized(clearedSharedLayers) {
+            if (clearedSharedLayers.size < 64) clearedSharedLayers.add(contentView)
+        }
     }
 
     /** Restores the exact stock drawable rejected while this shared instance belonged to SOFT. */
@@ -678,6 +753,7 @@ object IslandBackgroundHook : BaseHook() {
                 type == IslandType.EXPAND,
                 type.name,
             )
+            rememberReplacedDrawable(bgView, stockDrawable, renderDrawable)
             setWeakCallback(renderDrawable, bgView)
             drawableField.set(bgView, renderDrawable)
         } catch (e: Exception) {
@@ -707,6 +783,7 @@ object IslandBackgroundHook : BaseHook() {
             "EXPAND" -> IslandType.EXPAND
             else -> return
         }
+        if (usesSystemBackground(backgroundView, typeName)) return
         val module = hookModule ?: return
         val drawable = loadCustomDrawable(
             type,
@@ -725,6 +802,9 @@ object IslandBackgroundHook : BaseHook() {
 
     /** Creates an independent image drawable for a fake transition island. */
     internal fun createTransitionBackground(view: View, typeName: String): Drawable? {
+        if (MediaCardBackgroundPolicy.usesSystemBackground(typeName, MediaCardBackgroundPolicy.contentOwner(view))) {
+            return null
+        }
         val type = when (typeName) {
             "SMALL" -> IslandType.SMALL
             "BIG" -> IslandType.BIG
@@ -785,6 +865,9 @@ object IslandBackgroundHook : BaseHook() {
             module.profiledHook("IslandBackgroundHook", method).intercept { chain ->
                 val view = chain.args[0] as? View ?: return@intercept chain.proceed()
                 val viewType = getIslandTypeForView(view)
+                if (MediaCardBackgroundPolicy.usesSystemBackground(viewType?.name, chain.thisObject)) {
+                    return@intercept chain.proceed()
+                }
 
                 if (viewType != null && hasBgFileForType(viewType)) {
                     clearMaskForView(view, cleanup)
@@ -865,10 +948,12 @@ object IslandBackgroundHook : BaseHook() {
             val result = chain.proceed()
             // With mixed stock/custom states, wait for updateDarkLightMode where the state is
             // known. Clearing at inflation is safe only when every state owns the shared host.
-            if (IslandType.entries.all(::shouldClearSharedMask) &&
+            if (MediaCardBackgroundPolicy.overrideEnabled() &&
+                IslandType.entries.all(::shouldClearSharedMask) &&
                 IslandType.entries.none(::isSystemSoftGlass)
             ) {
                 val contentView = chain.thisObject
+                if (contentView != null) noteClearedSharedLayers(contentView)
                 runCatching { containerMethod.invoke(contentView) as? View }
                     .getOrNull()
                     ?.let(::clearMaskForView)
@@ -932,10 +1017,13 @@ object IslandBackgroundHook : BaseHook() {
         // shrinking the previous island after entering them, so continue clearing the masks for
         // that previous SMALL/BIG/EXPAND type until the View instance is discarded.
         val type = resolvedType ?: managedContentTypes[contentView] ?: return
-        if (!shouldClearSharedMask(type)) return
+        if (MediaCardBackgroundPolicy.usesSystemBackground(type.name, contentView) ||
+            !shouldClearSharedMask(type)
+        ) return
 
         val container = runCatching { access.containerMethod.invoke(contentView) as? View }
             .getOrNull() ?: return
+        noteClearedSharedLayers(contentView)
         clearMaskForView(container, access.cleanup)
 
         // OS3 did not use island_mask as the final per-frame visual writer. OS4 does, and its

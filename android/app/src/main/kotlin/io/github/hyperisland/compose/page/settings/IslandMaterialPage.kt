@@ -248,6 +248,7 @@ internal fun IslandMaterialPage(
                         topPadding = padding.calculateTopPadding(),
                         scrollBehavior = scrollBehaviors[page],
                         onFollowChange = { setFollow(state, it) },
+                        onMediaBackgroundOverrideChange = { settings = service.setMediaBackgroundOverride(settings, it) },
                         onConfigChange = { save(state, it) },
                         onTypeChange = { switchType(state, it) },
                         onPickColor = { colorState = state },
@@ -341,6 +342,7 @@ private fun MaterialStateContent(
     topPadding: androidx.compose.ui.unit.Dp,
     scrollBehavior: top.yukonga.miuix.kmp.basic.ScrollBehavior,
     onFollowChange: (Boolean) -> Unit,
+    onMediaBackgroundOverrideChange: (Boolean) -> Unit,
     onConfigChange: (IslandMaterialConfig) -> Unit,
     onTypeChange: (IslandMaterialType) -> Unit,
     onPickColor: () -> Unit,
@@ -367,6 +369,20 @@ private fun MaterialStateContent(
                         icon = null,
                         checked = follow,
                         onCheckedChange = onFollowChange,
+                    )
+                }
+            }
+        }
+        if (state == IslandMaterialState.Expand) {
+            item {
+                SectionTitle(stringResource(R.string.material_media_section))
+                AppCard(modifier = Modifier.fillMaxWidth()) {
+                    PreferenceSwitch(
+                        title = stringResource(R.string.material_media_background_override),
+                        summary = null,
+                        icon = null,
+                        checked = settings.mediaBackgroundOverride,
+                        onCheckedChange = onMediaBackgroundOverrideChange,
                     )
                 }
             }

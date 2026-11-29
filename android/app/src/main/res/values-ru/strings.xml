@@ -1210,4 +1210,6 @@
     <string name="debug_burn_in_direction_up">вверх</string>
     <string name="debug_burn_in_direction_right">вправо</string>
     <string name="debug_burn_in_direction_down">вниз</string>
+    <string name="material_media_section">Карточка медиа</string>
+    <string name="material_media_background_override">Переопределять фон карточки медиа</string>
 </resources>

@@ -1210,4 +1210,6 @@
     <string name="debug_burn_in_direction_up">上</string>
     <string name="debug_burn_in_direction_right">右</string>
     <string name="debug_burn_in_direction_down">下</string>
+    <string name="material_media_section">メディアカード</string>
+    <string name="material_media_background_override">メディアカードの背景を上書き</string>
 </resources>

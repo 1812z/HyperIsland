@@ -143,6 +143,7 @@ internal data class IslandMaterialSettings(
     val expand: IslandMaterialConfig,
     val smallFollowBig: Boolean,
     val expandFollowBig: Boolean,
+    val mediaBackgroundOverride: Boolean,
 ) {
     fun config(state: IslandMaterialState): IslandMaterialConfig = when (state) {
         IslandMaterialState.Big -> big

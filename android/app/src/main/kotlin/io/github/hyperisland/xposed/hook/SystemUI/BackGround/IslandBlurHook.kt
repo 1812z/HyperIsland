@@ -207,6 +207,29 @@ object IslandBlurHook : BaseHook() {
                         IslandStateResolver.fromState(stateField.get(contentViewBeforeUpdate))
                     }.getOrNull()
                     ?: lastIslandType
+                if (view != null && MediaCardBackgroundPolicy.usesSystemBackground(
+                        typeBeforeUpdate?.name, contentViewBeforeUpdate,
+                    )
+                ) {
+                    val isReal = contentViewBeforeUpdate?.javaClass?.name != FAKE_CONTENT_VIEW_CLASS
+                    val promoted = chain.args.getOrNull(1) as? Boolean ?: false
+                    cancelVisibleSoftCommit(view)
+                    SoftGlassController.release(view, restoreBackground = false, releaseSampling = false)
+                    val result = chain.proceed()
+                    if (isReal && contentViewBeforeUpdate != null) {
+                        refreshTargets[view] = RefreshTarget(
+                            WeakReference(contentViewBeforeUpdate), updateMethod, promoted,
+                            IslandType.EXPAND, stateField,
+                        )
+                        if (preparingTypeHolder.get() == null) {
+                            synchronizeOuterVisual(
+                                contentViewBeforeUpdate, IslandType.EXPAND, stateField,
+                                backgroundViewField, outerDrawableField,
+                            )
+                        }
+                    }
+                    return@intercept result
+                }
                 val materialBeforeUpdate = typeBeforeUpdate?.let(::materialForType)
                 if (view != null && typeBeforeUpdate != null &&
                     materialBeforeUpdate?.type == MaterialType.SOFT &&
@@ -431,8 +454,10 @@ object IslandBlurHook : BaseHook() {
             val noContent = IslandStateResolver.isNoContent(state)
             val contentView = chain.thisObject
             val previousType = contentView?.let { contentLastTypes[it] } ?: lastIslandType
+            val useSystemBackground = MediaCardBackgroundPolicy.usesSystemBackground(type?.name, contentView)
             val leavingSoft = noContent && previousType?.let(::materialForType)?.type ==
-                MaterialType.SOFT
+                MaterialType.SOFT &&
+                !MediaCardBackgroundPolicy.usesSystemBackground(previousType.name, contentView)
             if (type != null) {
                 if (contentView != null) contentLastTypes[contentView] = type
                 islandTypeHolder.set(type)
@@ -440,7 +465,26 @@ object IslandBlurHook : BaseHook() {
                 cancelNoContentCleanup(contentView)
             }
             try {
+                if (useSystemBackground) {
+                    val backgroundView = runCatching { backgroundViewField.get(contentView) as? View }.getOrNull()
+                    if (backgroundView != null) restoreMediaOuter(backgroundView, outerDrawableField)
+                }
                 val result = chain.proceed()
+                if (useSystemBackground && contentView != null) {
+                    releaseAllConcreteSoftGlass(contentView, preserveSystemSampling = true)
+                    val expanded = IslandStateResolver.concreteView(contentView, IslandType.EXPAND)
+                    if (expanded != null) {
+                        val promoted = refreshTargets[expanded]?.promoted ?: false
+                        runCatching { updateMethod.invoke(contentView, expanded, promoted) }
+                    }
+                    mainHandler.post {
+                        synchronizeOuterVisual(
+                            contentView, IslandType.EXPAND, stateField,
+                            backgroundViewField, outerDrawableField,
+                        )
+                    }
+                    return@intercept result
+                }
                 if (type != null && materialForType(type).isCustom &&
                     materialForType(type).type != MaterialType.SOFT
                 ) {
@@ -635,6 +679,9 @@ object IslandBlurHook : BaseHook() {
                 .forEach { method ->
                     method.isAccessible = true
                     module.profiledHook("IslandBlurHook", method).intercept { chain ->
+                        val owner = chain.thisObject
+                        val data = chain.args.firstOrNull()
+                        if (owner != null && data != null) MediaCardBackgroundPolicy.bindExpandedCard(owner, data)
                         preparingTypeHolder.set(IslandType.EXPAND)
                         try {
                             chain.proceed()
@@ -681,6 +728,10 @@ object IslandBlurHook : BaseHook() {
         module.profiledHook("IslandBlurHook", setDrawable).intercept { chain ->
             val backgroundView = chain.thisObject as? View ?: return@intercept chain.proceed()
             val transitionType = islandTypeHolder.get()
+            if (IslandBackgroundHook.usesSystemBackground(backgroundView, transitionType?.name)) {
+                restoreMediaOuter(backgroundView, drawableField)
+                return@intercept chain.proceed()
+            }
             val softConfigured = if (transitionType != null) {
                 materialForType(transitionType).type == MaterialType.SOFT
             } else {
@@ -688,6 +739,9 @@ object IslandBlurHook : BaseHook() {
             }
             val suppressStock = softConfigured
             if (!suppressStock) return@intercept chain.proceed()
+            (chain.args.firstOrNull() as? android.graphics.drawable.Drawable)?.let {
+                IslandBackgroundHook.rememberSuppressedSystemDrawable(backgroundView, it)
+            }
             // updateDarkLightMode writes the opaque outer drawable before any post-hook can run.
             // Reject it at the owning setter so no black drawable can enter a submitted frame.
             drawableField.set(backgroundView, null)
@@ -898,7 +952,9 @@ object IslandBlurHook : BaseHook() {
         outerDrawableField: java.lang.reflect.Field,
     ): Boolean {
         val material = materialForType(type)
-        if (material.type != MaterialType.SOFT || !isActuallyVisible(target)) return false
+        if (material.type != MaterialType.SOFT || !isActuallyVisible(target) ||
+            MediaCardBackgroundPolicy.usesSystemBackground(type.name, contentView)
+        ) return false
 
         val backgroundView = runCatching {
             backgroundViewField.get(contentView) as? View
@@ -1119,6 +1175,11 @@ object IslandBlurHook : BaseHook() {
         val backgroundView = runCatching {
             backgroundViewField.get(contentView) as? View
         }.getOrNull() ?: return
+        if (MediaCardBackgroundPolicy.usesSystemBackground(type.name, contentView)) {
+            restoreMediaOuter(backgroundView, outerDrawableField)
+            IslandBackgroundHook.restoreMediaSharedLayers(contentView)
+            return
+        }
         val config = configForType(type)
         val shapeView = IslandStateResolver.concreteView(contentView, type)
         val material = materialForType(type)
@@ -1139,6 +1200,12 @@ object IslandBlurHook : BaseHook() {
         // concrete target arrives through updateBackgroundBg/refresh.
         if (shapeView == null) return
         applyOuterBlur(backgroundView, shapeView, type, config, outerDrawableField)
+    }
+
+    private fun restoreMediaOuter(backgroundView: View, drawableField: java.lang.reflect.Field) {
+        softOuterBackgrounds.remove(backgroundView)
+        deactivateOuterBlur(backgroundView, drawableField, "media-system-background")
+        IslandBackgroundHook.restoreMediaOuterDrawable(backgroundView)
     }
 
     private fun configForType(type: IslandType): BlurConfig = configStore.blurFor(type)

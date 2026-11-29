@@ -9,6 +9,7 @@ import android.view.View
 import io.github.hyperisland.xposed.hook.BaseHook
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.IslandBackgroundHook
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.IslandBlurHook
+import io.github.hyperisland.xposed.hook.SystemUI.BackGround.MediaCardBackgroundPolicy
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.IslandBlurRuntime
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.lifecycle.IslandStateResolver
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.model.IslandType
@@ -223,10 +224,13 @@ object IslandTransitionVisualHook : BaseHook() {
         // OS3 uses the Gaussian fallback for the same SOFT config. Its self-blur animation is
         // stock behavior and must not be affected by the OS4 Bionics-only source interception.
         if (!SoftGlassController.isSystemBionicsActive(view)) return false
-        if (SoftGlassController.isManaged(view)) return true
         val typeName = fakeSlotTypes[view]
             ?: IslandStateResolver.forView(view)?.name
-            ?: return false
+        if (MediaCardBackgroundPolicy.usesSystemBackground(typeName, MediaCardBackgroundPolicy.contentOwner(view))) {
+            return false
+        }
+        if (SoftGlassController.isManaged(view)) return true
+        typeName ?: return false
         return IslandBlurRuntime.transitionBlurController.isSoftGlass(typeName)
     }
 
@@ -419,7 +423,9 @@ object IslandTransitionVisualHook : BaseHook() {
     private fun armRealBackgroundHandoff(fakeView: Any, access: FakeViewAccess) {
         val background = realBackground(fakeView, access) ?: return
         val typeName = access.realStateType(fakeView)
-        if (typeName == null || IslandBlurRuntime.transitionBlurController.isEnabled(typeName)) {
+        if (typeName == null || MediaCardBackgroundPolicy.usesSystemBackground(typeName, access.realView(fakeView)) ||
+            IslandBlurRuntime.transitionBlurController.isEnabled(typeName)
+        ) {
             opaqueHandoffBackgrounds.remove(background)
         } else {
             opaqueHandoffBackgrounds.add(background)
@@ -429,7 +435,9 @@ object IslandTransitionVisualHook : BaseHook() {
     private fun prepareRealBackground(fakeView: Any, access: FakeViewAccess) {
         val typeName = access.realStateType(fakeView) ?: return
         val backgroundView = realBackground(fakeView, access) ?: return
-        if (IslandBlurRuntime.transitionBlurController.isEnabled(typeName)) {
+        if (MediaCardBackgroundPolicy.usesSystemBackground(typeName, access.realView(fakeView)) ||
+            IslandBlurRuntime.transitionBlurController.isEnabled(typeName)
+        ) {
             opaqueHandoffBackgrounds.remove(backgroundView)
             return
         }
@@ -446,6 +454,7 @@ object IslandTransitionVisualHook : BaseHook() {
     private fun prepareRealSoftGlass(fakeView: Any, access: FakeViewAccess) {
         val realView = access.realView(fakeView) ?: return
         val typeName = access.realStateType(fakeView) ?: return
+        if (MediaCardBackgroundPolicy.usesSystemBackground(typeName, realView)) return
         val getterName = when (typeName) {
             "SMALL" -> "getSmallIslandView"
             "BIG" -> "getBigIslandView"
@@ -482,7 +491,9 @@ object IslandTransitionVisualHook : BaseHook() {
             method.isAccessible = true
             module.profiledHook("IslandTransitionVisualHook", method).intercept { chain ->
                 val backgroundView = chain.thisObject
-                if (!opaqueHandoffBackgrounds.contains(backgroundView)) {
+                if (!opaqueHandoffBackgrounds.contains(backgroundView) ||
+                    IslandBackgroundHook.usesSystemBackground(backgroundView as? View)
+                ) {
                     return@intercept chain.proceed()
                 }
                 alphaField.setFloat(backgroundView, 1f)
@@ -504,7 +515,8 @@ object IslandTransitionVisualHook : BaseHook() {
         if (rootVisible) armRealBackgroundHandoff(fakeView, access)
         val activeView = type?.let { access.viewFor(fakeView, it) }
             ?.takeIf { it.visibility == View.VISIBLE }
-        if (type != null && activeView != null) {
+        val stockMedia = MediaCardBackgroundPolicy.usesSystemBackground("EXPAND", fakeView)
+        if (type != null && activeView != null && !(stockMedia && type == "EXPAND")) {
             // Acquire the destination before a previous slot can release the last window lease.
             fakeSlotTypes[activeView] = type
             applyFakeVisual(activeView, type)
@@ -512,12 +524,27 @@ object IslandTransitionVisualHook : BaseHook() {
         }
         access.forEach(fakeView) { typeName, view ->
             fakeSlotTypes[view] = typeName
-            if (view !== activeView && SoftGlassController.isManaged(view)) {
+            if (stockMedia && typeName == "EXPAND") {
+                restoreMediaFakeBackground(fakeView, view)
+            } else if (view !== activeView && SoftGlassController.isManaged(view)) {
                 IslandBlurRuntime.transitionBlurController.suspend(view)
                 targets[view]?.managedVisual = false
             }
         }
         updateFakeLayerMask(fakeView, access, type)
+    }
+
+    private fun restoreMediaFakeBackground(owner: Any, view: View) {
+        val target = targets.remove(view) ?: return
+        val custom = target.customDrawable
+        IslandBlurRuntime.transitionBlurController.release(view, preserveSystemSampling = true)
+        if (custom != null && view.background === custom) restoreStockBackground(view, target)
+        if (target.managedVisual || custom != null) {
+            runCatching {
+                findMethod(owner.javaClass, "updateBackgroundBg", View::class.java, Boolean::class.javaPrimitiveType!!)
+                    ?.invoke(owner, view, false)
+            }
+        }
     }
 
     private fun applyFakeVisual(view: View, type: String) {
@@ -559,7 +586,10 @@ object IslandTransitionVisualHook : BaseHook() {
         val type = renderedFakeType(fakeView, access)
         val target = type?.let { access.viewFor(fakeView, it) }
         val controller = IslandBlurRuntime.transitionBlurController
-        if (type != null && target != null && target.visibility == View.VISIBLE &&
+        if (target != null && MediaCardBackgroundPolicy.usesSystemBackground(type, fakeView)) {
+            restoreMediaFakeBackground(fakeView, target)
+            updateFakeLayerMask(fakeView, access, type)
+        } else if (type != null && target != null && target.visibility == View.VISIBLE &&
             controller.isSoftGlass(type) && !controller.isApplied(target, type) &&
             SoftGlassController.isSystemBionicsActive(target)
         ) {
@@ -586,7 +616,8 @@ object IslandTransitionVisualHook : BaseHook() {
             val typeName = renderedFakeType(owner, access)
             val target = typeName?.let { access.viewFor(owner, it) }
             val managed = owner.isShown && target != null &&
-                target.visibility == View.VISIBLE && typeName != null &&
+                target.visibility == View.VISIBLE &&
+                !MediaCardBackgroundPolicy.usesSystemBackground(typeName, owner) &&
                 IslandBlurRuntime.transitionBlurController.isSoftGlass(typeName) &&
                 SoftGlassController.isManaged(target)
             val result = if (managed) {
@@ -649,6 +680,7 @@ object IslandTransitionVisualHook : BaseHook() {
     private fun renderedFakeType(fakeView: Any, access: FakeViewAccess): String? {
         val destination = activeFakeTypes[fakeView] ?: access.stateType(fakeView) ?: return null
         if (destination == NO_FAKE_SLOT) return null
+        if (MediaCardBackgroundPolicy.usesSystemBackground(destination, fakeView)) return destination
         if (!IslandBlurRuntime.transitionBlurController.isSoftGlass(destination)) return destination
         val destinationView = access.viewFor(fakeView, destination)
         if (destinationView != null && destinationView.visibility == View.VISIBLE &&
@@ -659,7 +691,9 @@ object IslandTransitionVisualHook : BaseHook() {
         // The stock animation can keep both children VISIBLE during its alpha crossover. Keep
         // the outgoing material until the destination draws more strongly, then switch once.
         access.forEach(fakeView) { type, view ->
-            if (view.visibility == View.VISIBLE && view.alpha > alpha && SoftGlassController.isManaged(view)) {
+            if (view.visibility == View.VISIBLE && view.alpha > alpha && SoftGlassController.isManaged(view) &&
+                !MediaCardBackgroundPolicy.usesSystemBackground(type, fakeView)
+            ) {
                 rendered = type
                 alpha = view.alpha
             }

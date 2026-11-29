@@ -1273,4 +1273,6 @@
     <string name="debug_burn_in_direction_up">up</string>
     <string name="debug_burn_in_direction_right">right</string>
     <string name="debug_burn_in_direction_down">down</string>
+    <string name="material_media_section">Media card</string>
+    <string name="material_media_background_override">Enable media card background override</string>
 </resources>

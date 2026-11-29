@@ -1210,4 +1210,6 @@
     <string name="debug_burn_in_direction_up">yukarı</string>
     <string name="debug_burn_in_direction_right">sağ</string>
     <string name="debug_burn_in_direction_down">aşağı</string>
+    <string name="material_media_section">Medya kartı</string>
+    <string name="material_media_background_override">Medya kartının arka planını değiştir</string>
 </resources>

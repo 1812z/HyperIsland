@@ -96,8 +96,8 @@ internal class TransitionBlurController(
         release(view)
     }
 
-    fun release(view: View) {
-        SoftGlassController.release(view)
+    fun release(view: View, preserveSystemSampling: Boolean = false) {
+        SoftGlassController.release(view, releaseSampling = !preserveSystemSampling)
         releaseNative(view)
     }
 

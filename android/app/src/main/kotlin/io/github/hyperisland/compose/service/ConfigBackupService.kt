@@ -23,6 +23,7 @@ import io.github.hyperisland.compose.theme.PREF_WALLPAPER_BLUR_RADIUS
 import io.github.hyperisland.compose.theme.PREF_WALLPAPER_BRIGHTNESS
 import io.github.hyperisland.compose.theme.PREF_WALLPAPER_DARK_BRIGHTNESS
 import io.github.hyperisland.utils.IslandBehaviorConfig
+import io.github.hyperisland.utils.IslandMediaBackgroundConfig
 import io.github.hyperisland.utils.SoftGlassSceneBrightnessConfig
 import org.json.JSONArray
 import org.json.JSONObject
@@ -68,7 +69,8 @@ internal object ConfigBackupService {
             if (value is Boolean || value is String || value is Number) {
                 values[key] = when (key) {
                     PREF_GLASS_EFFECTS_ENABLED, PREF_UI_GLASS_ENABLED, PREF_CARD_GLASS_ENABLED,
-                    PREF_NAVIGATION_BAR_GLASS_ENABLED -> value as? Boolean ?: throw InvalidConfigException()
+                    PREF_NAVIGATION_BAR_GLASS_ENABLED, IslandMediaBackgroundConfig.KEY ->
+                        value as? Boolean ?: throw InvalidConfigException()
                     PREF_UI_GLASS_TRANSPARENCY, PREF_CARD_GLASS_TRANSPARENCY,
                     PREF_NAVIGATION_BAR_GLASS_TRANSPARENCY -> (value as? Number)?.toLong()
                         ?.coerceIn(0, MAX_UI_GLASS_TRANSPARENCY) ?: throw InvalidConfigException()

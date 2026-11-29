@@ -7,6 +7,7 @@ import io.github.hyperisland.compose.data.IslandMaterialSettings
 import io.github.hyperisland.compose.data.IslandMaterialState
 import io.github.hyperisland.compose.data.IslandMaterialType
 import io.github.hyperisland.compose.data.MaterialDraftStore
+import io.github.hyperisland.utils.IslandMediaBackgroundConfig
 import org.json.JSONObject
 
 internal class IslandMaterialService(
@@ -21,6 +22,7 @@ internal class IslandMaterialService(
         expand = IslandMaterialConfig.decode(prefs.getString(KEY_EXPAND)),
         smallFollowBig = prefs.getBoolean(KEY_SMALL_FOLLOW, true),
         expandFollowBig = prefs.getBoolean(KEY_EXPAND_FOLLOW, true),
+        mediaBackgroundOverride = prefs.mediaBackgroundOverride(),
     )
 
     fun save(settings: IslandMaterialSettings, state: IslandMaterialState, config: IslandMaterialConfig): IslandMaterialSettings {
@@ -71,11 +73,17 @@ internal class IslandMaterialService(
         return updated
     }
 
+    fun setMediaBackgroundOverride(settings: IslandMaterialSettings, enabled: Boolean): IslandMaterialSettings {
+        prefs.setMediaBackgroundOverride(enabled)
+        return settings.copy(mediaBackgroundOverride = enabled)
+    }
+
     fun reset(): IslandMaterialSettings {
         var settings = load()
         IslandMaterialState.entries.forEach { state -> settings = save(settings, state, IslandMaterialConfig()) }
         settings = setFollow(settings, IslandMaterialState.Small, true)
         settings = setFollow(settings, IslandMaterialState.Expand, true)
+        settings = setMediaBackgroundOverride(settings, IslandMediaBackgroundConfig.DEFAULT)
         // 恢复默认后旧草稿必须一起作废，否则下次切材质又会把自定义参数翻出来。
         drafts.clear()
         return settings
@@ -89,6 +97,7 @@ internal class IslandMaterialService(
         put("expand", settings.expand.toJson())
         put("smallFollowBig", settings.smallFollowBig)
         put("expandFollowBig", settings.expandFollowBig)
+        put("mediaBackgroundOverride", settings.mediaBackgroundOverride)
     }.toString(2)
 
     fun import(raw: String, allowSoftGlass: Boolean): IslandMaterialSettings {
@@ -97,6 +106,7 @@ internal class IslandMaterialService(
         val big = IslandMaterialConfig.fromJson(root.getJSONObject("big"))
         val small = IslandMaterialConfig.fromJson(root.getJSONObject("small"))
         val expand = IslandMaterialConfig.fromJson(root.getJSONObject("expand"))
+        val mediaOverride = if (root.has("mediaBackgroundOverride")) root.getBoolean("mediaBackgroundOverride") else null
         require(allowSoftGlass || listOf(big, small, expand).none { it.type == IslandMaterialType.SoftGlass }) {
             SOFT_GLASS_UNSUPPORTED
         }
@@ -106,6 +116,7 @@ internal class IslandMaterialService(
         settings = save(settings, IslandMaterialState.Expand, expand)
         settings = setFollow(settings, IslandMaterialState.Small, root.getBoolean("smallFollowBig"))
         settings = setFollow(settings, IslandMaterialState.Expand, root.getBoolean("expandFollowBig"))
+        if (mediaOverride != null) settings = setMediaBackgroundOverride(settings, mediaOverride)
         // 导入是一整套材质参数，本地记忆槽跟着重来，否则切换材质会覆盖刚导入的值。
         drafts.clear()
         return settings

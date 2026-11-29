@@ -13,14 +13,14 @@ graphicsShapes = "1.1.0"
 composeFoundation = "1.12.2"
 
 # UI
-miuix = "0.9.5-beta04"
+miuix = "0.9.5-rc02"
 iconics = "5.6.0"
 communityMaterialTypeface = "7.0.96.1-kotlin"
 
 # 功能库
 hyperislandKit = "0.4.5"
 aptabase = "0.0.8"
-dexkit = "2.3.0"
+dexkit = "2.3.1"
 libxposed = "102.0.0"
 
 [libraries]
