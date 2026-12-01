@@ -65,6 +65,11 @@ internal fun SystemUiHookPage(
     }
     val wifiTileDisconnect = rememberBooleanPreference(prefs, KEY_WIFI_TILE_DISCONNECT, false)
     val disableBleUnlockToast = rememberBooleanPreference(prefs, KEY_DISABLE_BLE_UNLOCK_TOAST, false)
+    val disableStatusBarPrivacyDot = rememberBooleanPreference(
+        prefs,
+        KEY_DISABLE_STATUS_BAR_PRIVACY_DOT,
+        false,
+    )
 
     val applySmoothIsland: (Boolean) -> Unit = { value ->
         if (actions.request(value, listOf(PKG_SYSTEM_UI), scopeFailed)) {
@@ -201,6 +206,18 @@ internal fun SystemUiHookPage(
                     if (actions.request(value, listOf(PKG_SYSTEM_UI), scopeFailed)) {
                         disableBleUnlockToast.value = value
                         prefs.putBoolean(KEY_DISABLE_BLE_UNLOCK_TOAST, value)
+                        actions.show(restartRequired)
+                    }
+                }
+                PreferenceSwitch(
+                    title = stringResource(R.string.ext_disable_status_bar_privacy_dot),
+                    summary = stringResource(R.string.ext_disable_status_bar_privacy_dot_summary),
+                    icon = null,
+                    checked = disableStatusBarPrivacyDot.value,
+                ) { value ->
+                    if (actions.request(value, listOf(PKG_SYSTEM_UI), scopeFailed)) {
+                        disableStatusBarPrivacyDot.value = value
+                        prefs.putBoolean(KEY_DISABLE_STATUS_BAR_PRIVACY_DOT, value)
                         actions.show(restartRequired)
                     }
                 }

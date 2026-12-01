@@ -43,6 +43,7 @@ import io.github.hyperisland.xposed.hook.SystemUI.notification.GenericProgressHo
 import io.github.hyperisland.xposed.hook.SystemUI.notification.proxy.ProxyNotificationActionHook
 import io.github.hyperisland.xposed.hook.SystemUI.notification.proxy.ProxySourceHeadsUpSuppressHook
 import io.github.hyperisland.xposed.hook.SystemUI.extensions.WifiTileDisconnectHook
+import io.github.hyperisland.xposed.hook.SystemUI.extensions.PrivacyDotDisableHook
 import io.github.hyperisland.xposed.hook.SystemUI.extensions.BluetoothUnlockToastHook
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.IslandBackgroundHook
 import io.github.hyperisland.xposed.hook.SystemUI.geometry.IslandDimenHook
@@ -154,6 +155,10 @@ class HyperIslandModule : XposedModule() {
                 KeepIslandHook.init(this, param)
                 if (ConfigManager.getBoolean("pref_wifi_tile_disconnect_only", false)) {
                     WifiTileDisconnectHook.init(this, param)
+                }
+                // 禁用状态栏隐私圆点：关着时连 init 都不进（零注入）。
+                if (ConfigManager.getBoolean("pref_disable_status_bar_privacy_dot", false)) {
+                    PrivacyDotDisableHook.init(this, param)
                 }
                 // 蓝牙解锁提示：与其它拓展一致，关闭时连 init 都不进（零注入、零监听）。
                 if (ConfigManager.getBoolean("pref_disable_bluetooth_unlock_toast", false)) {

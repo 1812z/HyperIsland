@@ -50,6 +50,7 @@ internal const val KEY_LOCKSCREEN_NEGATIVE_PAGE_DIM_AMOUNT = "pref_lockscreen_ne
 internal const val KEY_LOCKSCREEN_NEGATIVE_PAGE_TITLE = "pref_lockscreen_negative_page_title"
 internal const val KEY_WIFI_TILE_DISCONNECT = "pref_wifi_tile_disconnect_only"
 internal const val KEY_DISABLE_BLE_UNLOCK_TOAST = "pref_disable_bluetooth_unlock_toast"
+internal const val KEY_DISABLE_STATUS_BAR_PRIVACY_DOT = "pref_disable_status_bar_privacy_dot"
 internal const val KEY_MUSIC_ISLAND_SPECTRUM = "pref_music_island_spectrum"
 internal const val KEY_MUSIC_ISLAND_SPECTRUM_COLOR_MODE = "pref_music_island_spectrum_color_mode"
 internal const val KEY_MUSIC_ISLAND_SPECTRUM_GRADIENT_START = "pref_music_island_spectrum_gradient_start"
