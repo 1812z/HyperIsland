@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppActionTextButton
 import io.github.hyperisland.compose.component.AppActionButton
@@ -74,9 +75,9 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.More
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import java.util.Locale
@@ -188,7 +189,7 @@ internal fun IslandMaterialPage(
                     scrollBehavior = activeScrollBehavior,
                     navigationIcon = {
                         PageTopBarIconButton(onClick = onBack) {
-                            Icon(MiuixIcons.Back, stringResource(R.string.back))
+                            Icon(MiuixIcons.Symbol.Back.imageVector, stringResource(R.string.back))
                         }
                     },
                     actions = {
@@ -210,7 +211,7 @@ internal fun IslandMaterialPage(
                                 ),
                         ) {
                             Icon(
-                                MiuixIcons.More,
+                                MiuixIcons.Symbol.More.imageVector,
                                 stringResource(R.string.list_actions),
                                 tint = MiuixTheme.colorScheme.onSurface,
                                 modifier = Modifier.glassPopupAnchorContent(menuAnchor),
@@ -262,7 +263,7 @@ internal fun IslandMaterialPage(
             anchor = menuAnchor,
             anchorContent = {
                 Icon(
-                    MiuixIcons.More,
+                    MiuixIcons.Symbol.More.imageVector,
                     stringResource(R.string.list_actions),
                     tint = MiuixTheme.colorScheme.onSurface,
                 )
@@ -476,7 +477,7 @@ private fun MaterialStateContent(
                     SettingsAction(
                         title = stringResource(R.string.material_blend_color),
                         summary = config.toPickerColor().toArgbHex(),
-                        endIcon = MiuixIcons.ChevronForward,
+                        endIcon = MiuixIcons.Symbol.ChevronForward.imageVector,
                         onClick = onPickColor,
                     )
                     AnimatedVisibility(visible = config.type == IslandMaterialType.SoftGlass) {

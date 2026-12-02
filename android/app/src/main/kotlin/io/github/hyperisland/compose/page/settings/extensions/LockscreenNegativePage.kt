@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppActionTextButton
 import io.github.hyperisland.compose.component.AppActionButton
@@ -33,7 +34,7 @@ import io.github.hyperisland.compose.data.rememberBooleanPreference
 import io.github.hyperisland.compose.data.rememberStringPreference
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -112,7 +113,7 @@ internal fun LockscreenNegativePage(
                     SettingsAction(
                         title = stringResource(R.string.ext_lockscreen_negative_page_title),
                         summary = title.value,
-                        endIcon = MiuixIcons.ChevronForward,
+                        endIcon = MiuixIcons.Symbol.ChevronForward.imageVector,
                     ) { showTitleDialog = true }
                 }
                 PreferenceSwitch(

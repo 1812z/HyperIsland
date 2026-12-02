@@ -47,6 +47,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.PageSearchField
 import io.github.hyperisland.compose.component.AppCard
@@ -79,10 +80,10 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.icon.extended.SelectAll
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.SelectAll
 import top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
@@ -441,7 +442,7 @@ internal fun AppsPage(
                 navigationIcon = {
                     if (selectionMode) {
                         PageTopBarIconButton(onClick = ::leaveSelectionMode) {
-                            Icon(MiuixIcons.Close, stringResource(R.string.cancel_selection))
+                            Icon(MiuixIcons.Symbol.Close1.imageVector, stringResource(R.string.cancel_selection))
                         }
                     }
                 },
@@ -457,7 +458,7 @@ internal fun AppsPage(
                             },
                         ) {
                             Icon(
-                                MiuixIcons.SelectAll,
+                                MiuixIcons.Symbol.SelectAll.imageVector,
                                 stringResource(
                                     if (allVisibleSelected) R.string.deselect_all else R.string.select_all,
                                 ),
@@ -471,7 +472,7 @@ internal fun AppsPage(
                             },
                             enabled = !initialLoading && !refreshing,
                         ) {
-                            Icon(MiuixIcons.SelectAll, stringResource(R.string.multi_select))
+                            Icon(MiuixIcons.Symbol.SelectAll.imageVector, stringResource(R.string.multi_select))
                         }
                     }
                     PageTopBarIconButton(
@@ -484,7 +485,7 @@ internal fun AppsPage(
                             ),
                     ) {
                         Icon(
-                            MiuixIcons.More,
+                            MiuixIcons.Symbol.More.imageVector,
                             stringResource(R.string.list_actions),
                             tint = MiuixTheme.colorScheme.onSurface,
                             modifier = Modifier.glassPopupAnchorContent(appMenuAnchor),
@@ -584,7 +585,7 @@ internal fun AppsPage(
         anchor = appMenuAnchor,
         anchorContent = {
             Icon(
-                MiuixIcons.More,
+                MiuixIcons.Symbol.More.imageVector,
                 stringResource(R.string.list_actions),
                 tint = MiuixTheme.colorScheme.onSurface,
             )
@@ -640,7 +641,7 @@ private fun AppRow(
                     } else {
                         Switch(checked = enabled, onCheckedChange = onEnabledChange)
                         Icon(
-                            imageVector = MiuixIcons.ChevronForward,
+                            imageVector = MiuixIcons.Symbol.ChevronForward.imageVector,
                             contentDescription = null,
                             tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                             modifier = Modifier.padding(start = 8.dp).size(18.dp),

@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppActionButton
 import io.github.hyperisland.compose.component.AppTextField
@@ -52,9 +53,9 @@ import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.Hide
-import top.yukonga.miuix.kmp.icon.extended.Show
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.Hide
+import top.yukonga.miuix.kmp.icon.symbol.Show
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -178,7 +179,7 @@ internal fun HomeAssistantPage(
                     },
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Add,
+                        imageVector = MiuixIcons.Symbol.Add.imageVector,
                         contentDescription = stringResource(R.string.ha_add),
                         tint = MiuixTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(26.dp),
@@ -265,7 +266,7 @@ internal fun HomeAssistantPage(
                             trailingIcon = {
                                 IconButton(onClick = { tokenObscured = !tokenObscured }) {
                                     Icon(
-                                        if (tokenObscured) MiuixIcons.Show else MiuixIcons.Hide,
+                                        if (tokenObscured) MiuixIcons.Symbol.Show.imageVector else MiuixIcons.Symbol.Hide.imageVector,
                                         contentDescription = stringResource(R.string.ha_token),
                                     )
                                 }

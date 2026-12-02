@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.AppLocaleController
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppCard
@@ -15,17 +16,18 @@ import io.github.hyperisland.compose.component.SettingsActionWithArrow
 import io.github.hyperisland.compose.data.FlutterPrefsRepository
 import io.github.hyperisland.compose.page.settings.PresetEntryCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Blocklist
-import top.yukonga.miuix.kmp.icon.extended.Hide
-import top.yukonga.miuix.kmp.icon.extended.Image
-import top.yukonga.miuix.kmp.icon.extended.Community
-import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.icon.extended.Pin
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.GridView
-import top.yukonga.miuix.kmp.icon.extended.Theme
-import top.yukonga.miuix.kmp.icon.extended.Translate
-import top.yukonga.miuix.kmp.icon.extended.Tune
+import top.yukonga.miuix.kmp.icon.symbol.AddWindow
+import top.yukonga.miuix.kmp.icon.symbol.Ai
+import top.yukonga.miuix.kmp.icon.symbol.Blocklist
+import top.yukonga.miuix.kmp.icon.symbol.GridView
+import top.yukonga.miuix.kmp.icon.symbol.Hide
+import top.yukonga.miuix.kmp.icon.symbol.Image
+import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Pin
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Theme
+import top.yukonga.miuix.kmp.icon.symbol.Translate
+import top.yukonga.miuix.kmp.icon.symbol.Tune
 
 internal enum class SettingsDetail {
     Appearance,
@@ -70,25 +72,25 @@ internal fun SettingsPage(
         item {
             SectionTitle(stringResource(R.string.island))
             AppCard(modifier = Modifier.fillMaxWidth()) {
-                SettingsActionWithArrow(stringResource(R.string.appearance), MiuixIcons.Image) {
+                SettingsActionWithArrow(stringResource(R.string.appearance), MiuixIcons.Symbol.Image.imageVector) {
                     onOpenDetail(SettingsDetail.Appearance)
                 }
-                SettingsActionWithArrow(stringResource(R.string.ai_summary), MiuixIcons.Community) {
+                SettingsActionWithArrow(stringResource(R.string.ai_summary), MiuixIcons.Symbol.Ai.imageVector) {
                     onOpenDetail(SettingsDetail.AiConfig)
                 }
-                SettingsActionWithArrow(stringResource(R.string.filter_rules), MiuixIcons.Blocklist) {
+                SettingsActionWithArrow(stringResource(R.string.filter_rules), MiuixIcons.Symbol.Blocklist.imageVector) {
                     onOpenDetail(SettingsDetail.FilterRules)
                 }
-                SettingsActionWithArrow(stringResource(R.string.default_config), MiuixIcons.Tune) {
+                SettingsActionWithArrow(stringResource(R.string.default_config), MiuixIcons.Symbol.Tune.imageVector) {
                     onOpenDetail(SettingsDetail.DefaultConfig)
                 }
-                SettingsActionWithArrow(stringResource(R.string.hide_behavior), MiuixIcons.Hide) {
+                SettingsActionWithArrow(stringResource(R.string.hide_behavior), MiuixIcons.Symbol.Hide.imageVector) {
                     onOpenDetail(SettingsDetail.HideBehavior)
                 }
-                SettingsActionWithArrow(stringResource(R.string.always_on_island), MiuixIcons.Pin) {
+                SettingsActionWithArrow(stringResource(R.string.always_on_island), MiuixIcons.Symbol.Pin.imageVector) {
                     onOpenDetail(SettingsDetail.KeepIsland)
                 }
-                SettingsActionWithArrow(stringResource(R.string.other), MiuixIcons.More) {
+                SettingsActionWithArrow(stringResource(R.string.other), MiuixIcons.Symbol.More.imageVector) {
                     onOpenDetail(SettingsDetail.Other)
                 }
             }
@@ -96,7 +98,7 @@ internal fun SettingsPage(
         item {
             SectionTitle(stringResource(R.string.misc))
             AppCard(modifier = Modifier.fillMaxWidth()) {
-                SettingsActionWithArrow(stringResource(R.string.misc), MiuixIcons.Settings) {
+                SettingsActionWithArrow(stringResource(R.string.misc), MiuixIcons.Symbol.Settings.imageVector) {
                     onOpenDetail(SettingsDetail.Misc)
                 }
             }
@@ -104,10 +106,10 @@ internal fun SettingsPage(
         item {
             SectionTitle(stringResource(R.string.settings_extensions))
             AppCard(modifier = Modifier.fillMaxWidth()) {
-                SettingsActionWithArrow(stringResource(R.string.more_islands), MiuixIcons.Pin) {
+                SettingsActionWithArrow(stringResource(R.string.more_islands), MiuixIcons.Symbol.AddWindow.imageVector) {
                     onOpenDetail(SettingsDetail.MoreIslands)
                 }
-                SettingsActionWithArrow(stringResource(R.string.hook_extension), MiuixIcons.GridView) {
+                SettingsActionWithArrow(stringResource(R.string.hook_extension), MiuixIcons.Symbol.GridView.imageVector) {
                     onOpenDetail(SettingsDetail.HookExtension)
                 }
             }
@@ -115,13 +117,13 @@ internal fun SettingsPage(
         item {
             SectionTitle(stringResource(R.string.appearance))
             AppCard(modifier = Modifier.fillMaxWidth()) {
-                SettingsActionWithArrow(stringResource(R.string.theme), MiuixIcons.Theme) {
+                SettingsActionWithArrow(stringResource(R.string.theme), MiuixIcons.Symbol.Theme.imageVector) {
                     onOpenDetail(SettingsDetail.Theme)
                 }
                 PreferenceDropdown(
                     title = stringResource(R.string.language),
                     summary = null,
-                    icon = MiuixIcons.Translate,
+                    icon = MiuixIcons.Symbol.Translate.imageVector,
                     items = listOf(
                         stringResource(R.string.follow_system),
                         stringResource(R.string.chinese),

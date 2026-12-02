@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppActionTextButton
 import io.github.hyperisland.compose.component.AppCard
@@ -26,7 +27,7 @@ import io.github.hyperisland.compose.data.rememberBooleanPreference
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 
 @Composable
 internal fun SystemUiHookPage(
@@ -119,7 +120,7 @@ internal fun SystemUiHookPage(
                     summary = stringResource(
                         if (lockscreenNegativePage.value) R.string.state_enabled else R.string.state_disabled,
                     ),
-                    endIcon = MiuixIcons.ChevronForward,
+                    endIcon = MiuixIcons.Symbol.ChevronForward.imageVector,
                 ) { onOpenDetail(ExtensionSettingsDetail.LockscreenNegativePage) }
                 PreferenceSwitch(
                     title = stringResource(R.string.ext_unlock_all_focus),

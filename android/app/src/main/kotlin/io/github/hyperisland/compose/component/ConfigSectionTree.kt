@@ -34,7 +34,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -126,7 +126,7 @@ private fun ConfigSectionNode(
             Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                 if (node.expandable) {
                     Icon(
-                        imageVector = MiuixIcons.Basic.ArrowRight,
+                        imageVector = MiuixIcons.Symbol.Next.imageVector,
                         contentDescription = null,
                         modifier = Modifier
                             .size(16.dp)

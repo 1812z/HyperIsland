@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppCard
 import io.github.hyperisland.compose.component.DetailPage
@@ -22,7 +23,7 @@ import io.github.hyperisland.compose.data.FlutterPrefsRepository
 import io.github.hyperisland.compose.data.InstalledApp
 import io.github.hyperisland.compose.data.MediaNotificationSettings
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
@@ -50,7 +51,7 @@ internal fun MediaNotificationPage(
     DetailPage(
         title = stringResource(R.string.media_notification),
         onBack = onBack,
-        actionIcon = MiuixIcons.Refresh,
+        actionIcon = MiuixIcons.Symbol.Refresh.imageVector,
         actionDescription = stringResource(R.string.restore_default),
         onAction = { updateSettings(MediaNotificationSettings()) },
     ) {

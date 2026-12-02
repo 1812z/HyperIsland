@@ -22,7 +22,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
+import top.yukonga.miuix.kmp.icon.symbol.Close1
 
 @Composable
 internal fun KeywordListDialog(
@@ -72,7 +72,7 @@ internal fun KeywordListDialog(
                                 endActions = {
                                     IconButton(onClick = { draft = draft - keyword }) {
                                         Icon(
-                                            MiuixIcons.Close,
+                                            MiuixIcons.Symbol.Close1.imageVector,
                                             stringResource(R.string.remove),
                                         )
                                     }

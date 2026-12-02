@@ -23,6 +23,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppCard
 import io.github.hyperisland.compose.component.SettingsItemMargin
@@ -34,15 +35,15 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.AppRecording
-import top.yukonga.miuix.kmp.icon.extended.Blocklist
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Community
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.Home
-import top.yukonga.miuix.kmp.icon.extended.Layers
-import top.yukonga.miuix.kmp.icon.extended.ScreenCapture
-import top.yukonga.miuix.kmp.icon.extended.Settings
+import top.yukonga.miuix.kmp.icon.symbol.AppRecording
+import top.yukonga.miuix.kmp.icon.symbol.Blocklist
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Community
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.ScreenCapture
+import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private data class HookAppEntry(
@@ -69,48 +70,48 @@ internal fun HookExtensionPage(
                 detail = HookExtensionDetail.SystemUi,
                 packages = listOf(PKG_SYSTEM_UI),
                 title = R.string.system_ui,
-                fallbackIcon = MiuixIcons.Layers,
+                fallbackIcon = MiuixIcons.Symbol.Layers.imageVector,
             ),
             HookAppEntry(
                 detail = HookExtensionDetail.SystemSettings,
                 packages = listOf(PKG_SETTINGS),
                 title = R.string.system_settings,
-                fallbackIcon = MiuixIcons.Settings,
+                fallbackIcon = MiuixIcons.Symbol.Settings.imageVector,
             ),
             HookAppEntry(
                 detail = HookExtensionDetail.SecurityCenter,
                 packages = listOf(PKG_SECURITY_CENTER),
                 title = R.string.ext_permission_manager,
-                fallbackIcon = MiuixIcons.Blocklist,
+                fallbackIcon = MiuixIcons.Symbol.Blocklist.imageVector,
             ),
             HookAppEntry(
                 detail = HookExtensionDetail.Xmsf,
                 packages = listOf(PKG_XMSF),
                 title = R.string.xmsf,
-                fallbackIcon = MiuixIcons.Community,
+                fallbackIcon = MiuixIcons.Symbol.Community.imageVector,
             ),
             HookAppEntry(
                 detail = HookExtensionDetail.ScreenRecorder,
                 packages = listOf(PKG_SCREEN_RECORDER),
                 title = R.string.screen_recording,
-                fallbackIcon = MiuixIcons.AppRecording,
+                fallbackIcon = MiuixIcons.Symbol.AppRecording.imageVector,
             ),
             HookAppEntry(
                 detail = HookExtensionDetail.Screenshot,
                 packages = listOf(PKG_SCREENSHOT),
                 title = R.string.ext_screenshot,
-                fallbackIcon = MiuixIcons.ScreenCapture,
+                fallbackIcon = MiuixIcons.Symbol.ScreenCapture.imageVector,
             ),
             HookAppEntry(
                 detail = HookExtensionDetail.DownloadManager,
                 packages = listOf(PKG_DOWNLOAD_MANAGER),
                 title = R.string.ext_download_manager,
-                fallbackIcon = MiuixIcons.Download,
+                fallbackIcon = MiuixIcons.Symbol.Download.imageVector,
             ),
             HookAppEntry(
                 detail = HookExtensionDetail.HomeAssistant,
                 title = R.string.ext_home_assistant,
-                fallbackIcon = MiuixIcons.Home,
+                fallbackIcon = MiuixIcons.Symbol.HomeScreen.imageVector,
                 fallbackSummary = R.string.ext_home_assistant_summary,
                 iconRes = R.drawable.home_assistant,
             ),
@@ -189,7 +190,7 @@ private fun HookAppRow(
         },
         endActions = {
             Icon(
-                imageVector = MiuixIcons.ChevronForward,
+                imageVector = MiuixIcons.Symbol.ChevronForward.imageVector,
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,

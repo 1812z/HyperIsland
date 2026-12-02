@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppActionTextButton
 import io.github.hyperisland.compose.component.AppActionButton
@@ -47,7 +48,7 @@ import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.preference.CheckboxLocation
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 
@@ -160,7 +161,7 @@ internal fun BluetoothIslandPage(prefs: FlutterPrefsRepository, onBack: () -> Un
                 SettingsAction(
                     title = stringResource(R.string.ext_display_duration),
                     summary = stringResource(R.string.seconds_value, duration.value),
-                    endIcon = MiuixIcons.ChevronForward,
+                    endIcon = MiuixIcons.Symbol.ChevronForward.imageVector,
                 ) {
                     durationDraft.value = duration.value.toString()
                     showDurationDialog.value = true
@@ -181,7 +182,7 @@ internal fun BluetoothIslandPage(prefs: FlutterPrefsRepository, onBack: () -> Un
                     SettingsAction(
                         title = stringResource(R.string.ext_manage_devices),
                         summary = stringResource(R.string.ext_selected_devices, whitelist.value.size),
-                        endIcon = MiuixIcons.ChevronForward,
+                        endIcon = MiuixIcons.Symbol.ChevronForward.imageVector,
                     ) { openDevices() }
                 }
                 PreferenceSwitch(
@@ -194,7 +195,7 @@ internal fun BluetoothIslandPage(prefs: FlutterPrefsRepository, onBack: () -> Un
                     SettingsAction(
                         title = stringResource(R.string.ext_outer_glow_color),
                         summary = glowColor.value.ifBlank { stringResource(R.string.default_option) },
-                        endIcon = MiuixIcons.ChevronForward,
+                        endIcon = MiuixIcons.Symbol.ChevronForward.imageVector,
                     ) { showColorDialog.value = true }
                 }
             }

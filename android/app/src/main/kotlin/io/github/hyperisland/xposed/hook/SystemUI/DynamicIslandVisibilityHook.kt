@@ -35,7 +35,7 @@ object DynamicIslandVisibilityHook : BaseHook() {
     private val hookedRegionClassLoaders = ConcurrentHashMap.newKeySet<Int>()
     private val hookedAnimationClassLoaders = ConcurrentHashMap.newKeySet<Int>()
     private val listeners = ConcurrentHashMap.newKeySet<(Event) -> Unit>()
-    private val visibleKeysByView = Collections.synchronizedMap(WeakHashMap<Any, String>())
+    private val visibleEventsByView = Collections.synchronizedMap(WeakHashMap<Any, Event>())
     private val visibilityByKey = ConcurrentHashMap<String, Boolean>()
 
     @Volatile
@@ -156,8 +156,8 @@ object DynamicIslandVisibilityHook : BaseHook() {
                 .forEach { method ->
                     val visible = method.name == "showIslandLayout"
                     module.profiledHook("DynamicIslandVisibilityHook", method).intercept { chain ->
-                        if (!statusBarCountAvailable) {
-                            dispatchView(chain.thisObject, visible, method.name)
+                        chain.thisObject?.let { view ->
+                            dispatchView(view, visible, forwardedToastOnly = statusBarCountAvailable)
                         }
                         chain.proceed()
                     }
@@ -251,7 +251,7 @@ object DynamicIslandVisibilityHook : BaseHook() {
             "mini_window_to_hidden", "sub_mini_window_to_hidden" -> false
             else -> return
         }
-        dispatchView(view, visible, transition)
+        dispatchView(view, visible)
     }
 
     private fun dispatchStatusBarCount(added: Boolean, prop: Int?, key: String) {
@@ -286,19 +286,23 @@ object DynamicIslandVisibilityHook : BaseHook() {
         listeners.forEach { listener -> runCatching { listener(event) } }
     }
 
-    private fun dispatchView(view: Any, visible: Boolean, source: String) {
+    private fun dispatchView(view: Any, visible: Boolean, forwardedToastOnly: Boolean = false) {
+        val previousEvent = if (visible) null else visibleEventsByView[view]
+        if (previousEvent != null) {
+            if (forwardedToastOnly && !previousEvent.isForwardedToast) return
+            visibleEventsByView.remove(view)
+            dispatchViewEvent(previousEvent.copy(visible = false))
+            return
+        }
+
         val data = invokeNoArg(view, "getCurrentIslandData")
         val extras = data?.let { invokeNoArg(it, "getExtras") as? Bundle }
         val sbn = extras?.getParcelable("miui.sbn", StatusBarNotification::class.java)
         val notificationExtras = sbn?.notification?.extras
-        val currentKey = (invokeNoArg(view, "getIslandKey") as? String)
+        val key = (invokeNoArg(view, "getIslandKey") as? String)
             ?: (data?.let { invokeNoArg(it, "getKey") } as? String)
             ?: sbn?.key
-        val key = if (visible) {
-            currentKey?.also { visibleKeysByView[view] = it }
-        } else {
-            visibleKeysByView.remove(view) ?: currentKey
-        } ?: return
+            ?: return
         val event = Event(
             key = key,
             visible = visible,
@@ -310,9 +314,15 @@ object DynamicIslandVisibilityHook : BaseHook() {
             sourceChannel = notificationExtras?.getString("hyperisland_source_channel")
                 ?: extras?.getString("hyperisland_source_channel"),
         )
-        val previous = visibilityByKey.put(key, visible)
-        if (previous == visible) return
-        //diag("source=$source key=$key visible=$visible pkg=${event.sourcePackage} channel=${event.sourceChannel}")
+        if (forwardedToastOnly && !event.isForwardedToast) return
+        if (visible) visibleEventsByView[view] = event
+        dispatchViewEvent(event)
+    }
+
+    private fun dispatchViewEvent(event: Event) {
+        val previous = visibilityByKey.put(event.key, event.visible)
+        // A count event for the same key can arrive first without the Toast source channel.
+        if (previous == event.visible && !(event.visible && event.isForwardedToast)) return
         listeners.forEach { listener -> runCatching { listener(event) } }
     }
 
@@ -330,6 +340,8 @@ object DynamicIslandVisibilityHook : BaseHook() {
             .firstOrNull()
         val extras = (data?.let { invokeNoArg(it, "getExtras") }
             ?: invokeNoArg(state, "getExtras")) as? Bundle
+        val sbn = extras?.getParcelable("miui.sbn", StatusBarNotification::class.java)
+        val notificationExtras = sbn?.notification?.extras
         val key = (data?.let { invokeNoArg(it, "getKey") } as? String)
             ?: extras?.getString("key")
             ?: extras?.getString("miui.notif.key")
@@ -341,10 +353,12 @@ object DynamicIslandVisibilityHook : BaseHook() {
                         key = key,
                         visible = visible,
                         notificationId = notificationIdFromKey(key),
-                        sourcePackage = extras?.getString("hyperisland_source_pkg")
+                        sourcePackage = notificationExtras?.getString("hyperisland_source_pkg")
+                            ?: extras?.getString("hyperisland_source_pkg")
                             ?: extras?.getString("miui.pkg.name")
                             ?: key.split('|').getOrNull(1)?.takeIf { it.contains('.') },
-                        sourceChannel = extras?.getString("hyperisland_source_channel"),
+                        sourceChannel = notificationExtras?.getString("hyperisland_source_channel")
+                            ?: extras?.getString("hyperisland_source_channel"),
                     ),
                 )
             }
@@ -378,5 +392,7 @@ object DynamicIslandVisibilityHook : BaseHook() {
         val sourcePackage: String?,
         val sourceChannel: String?,
         val global: Boolean = false,
-    )
+    ) {
+        val isForwardedToast: Boolean get() = sourceChannel == "toast"
+    }
 }

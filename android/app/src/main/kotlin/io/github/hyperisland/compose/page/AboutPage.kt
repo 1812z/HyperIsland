@@ -57,6 +57,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.BuildConfig
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppCard
@@ -80,13 +81,13 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Backup
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Link
-import top.yukonga.miuix.kmp.icon.extended.Community
-import top.yukonga.miuix.kmp.icon.extended.Update
-import top.yukonga.miuix.kmp.icon.extended.Tune
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.icon.symbol.Backup
+import top.yukonga.miuix.kmp.icon.symbol.Community
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.icon.symbol.Next
+import top.yukonga.miuix.kmp.icon.symbol.Tune
+import top.yukonga.miuix.kmp.icon.symbol.Update
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import kotlin.math.cos
@@ -196,9 +197,9 @@ internal fun AboutPage(
                 AppCard(modifier = Modifier.fillMaxWidth()) {
                     SettingsAction(
                         title = stringResource(R.string.telegram),
-                        icon = MiuixIcons.Community,
+                        icon = MiuixIcons.Symbol.Community.imageVector,
                         summary = stringResource(R.string.telegram_summary),
-                        endIcon = MiuixIcons.Link,
+                        endIcon = MiuixIcons.Symbol.Link.imageVector,
                         endIconSize = 26.dp,
                     ) {
                         context.openUrl(TELEGRAM_URL)
@@ -210,13 +211,13 @@ internal fun AboutPage(
                 AppCard(modifier = Modifier.fillMaxWidth()) {
                     SettingsActionWithArrow(
                         title = stringResource(R.string.backup_restore),
-                        icon = MiuixIcons.Backup,
+                        icon = MiuixIcons.Symbol.Backup.imageVector,
                     ) {
                         onOpenBackupRestore()
                     }
                     SettingsAction(
                         title = stringResource(R.string.check_update_action),
-                        icon = MiuixIcons.Update,
+                        icon = MiuixIcons.Symbol.Update.imageVector,
                         endContent = if (isCheckingUpdate) {
                             {
                                 Box(
@@ -234,7 +235,7 @@ internal fun AboutPage(
                     )
                     SettingsActionWithArrow(
                         title = stringResource(R.string.debug_tools),
-                        icon = MiuixIcons.Tune,
+                        icon = MiuixIcons.Symbol.Tune.imageVector,
                         onClick = onOpenDebugTools,
                     )
                 }
@@ -244,28 +245,28 @@ internal fun AboutPage(
                 AppCard(modifier = Modifier.fillMaxWidth()) {
                     SettingsAction(
                         title = stringResource(R.string.github),
-                        icon = MiuixIcons.Info,
+                        icon = MiuixIcons.Symbol.Info.imageVector,
                         summary = stringResource(R.string.github_summary),
-                        endIcon = MiuixIcons.Link,
+                        endIcon = MiuixIcons.Symbol.Link.imageVector,
                         endIconSize = 26.dp,
                     ) {
                         context.openUrl(GITHUB_URL)
                     }
                     SettingsActionWithArrow(
                         title = stringResource(R.string.changelog_history),
-                        icon = MiuixIcons.Update,
+                        icon = MiuixIcons.Symbol.Update.imageVector,
                     ) {
                         onOpenChangelog()
                     }
                     SettingsActionWithArrow(
                         title = stringResource(R.string.references),
-                        icon = MiuixIcons.Info,
+                        icon = MiuixIcons.Symbol.Info.imageVector,
                         onClick = onOpenReferences,
                     )
                     SettingsAction(
                         title = stringResource(R.string.privacy_consent_title),
-                        icon = MiuixIcons.Info,
-                        endIcon = MiuixIcons.Link,
+                        icon = MiuixIcons.Symbol.Info.imageVector,
+                        endIcon = MiuixIcons.Symbol.Link.imageVector,
                         endIconSize = 26.dp,
                     ) {
                         context.openPrivacyPolicy()
@@ -437,7 +438,7 @@ private fun DeveloperCard(modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.weight(1f))
             Icon(
-                imageVector = MiuixIcons.Basic.ArrowRight,
+                imageVector = MiuixIcons.Symbol.Next.imageVector,
                 contentDescription = null,
                 modifier = Modifier.size(width = 10.dp, height = 16.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,

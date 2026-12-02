@@ -55,8 +55,8 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassMaterial
@@ -295,7 +295,7 @@ internal fun DetailPage(
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
                         PageTopBarIconButton(onClick = onBack) {
-                            Icon(MiuixIcons.Back, stringResource(R.string.back))
+                            Icon(MiuixIcons.Symbol.Back.imageVector, stringResource(R.string.back))
                         }
                     },
                     actions = {
@@ -357,7 +357,7 @@ internal fun DetailGridPage(
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
                         PageTopBarIconButton(onClick = onBack) {
-                            Icon(MiuixIcons.Back, stringResource(R.string.back))
+                            Icon(MiuixIcons.Symbol.Back.imageVector, stringResource(R.string.back))
                         }
                     },
                     actions = actions,
@@ -516,7 +516,7 @@ internal fun SettingsActionWithArrow(
         startAction = icon?.let { image -> { SettingsIcon(image) } },
         endActions = {
             Icon(
-                imageVector = MiuixIcons.Basic.ArrowRight,
+                imageVector = MiuixIcons.Symbol.Next.imageVector,
                 contentDescription = null,
                 modifier = Modifier.size(width = 10.dp, height = 16.dp),
                 tint = if (enabled) {

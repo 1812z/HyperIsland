@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.compose.component.AppActionTextButton
 import io.github.hyperisland.compose.component.AppActionButton
 import io.github.hyperisland.compose.component.AppCard
@@ -20,6 +21,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -32,7 +34,6 @@ import io.github.hyperisland.compose.data.rememberBooleanPreference
 import io.github.hyperisland.compose.data.rememberStringPreference
 import io.github.hyperisland.data.ExpandedCollapsePreferences as Keys
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
 
 @Composable
 internal fun AppearanceAnimationPage(prefs: FlutterPrefsRepository, onBack: () -> Unit) {
@@ -135,7 +136,7 @@ internal fun AppearanceAnimationPage(prefs: FlutterPrefsRepository, onBack: () -
                                     AnimatedVisibility(returnOvershoot.value) {
                                         BasicComponent(title = stringResource(R.string.expand_overshoot_custom),
                                             endActions = {
-                                                Icon(MiuixIcons.Basic.ArrowRight, contentDescription = null,
+                                                Icon(MiuixIcons.Symbol.Next.imageVector, contentDescription = null,
                                                     modifier = Modifier.size(width = 10.dp, height = 16.dp),
                                                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
                                             },

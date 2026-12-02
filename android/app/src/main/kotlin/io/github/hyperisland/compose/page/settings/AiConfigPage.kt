@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppActionButton
 import io.github.hyperisland.compose.component.AppTextField
@@ -47,9 +48,9 @@ import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Hide
-import top.yukonga.miuix.kmp.icon.extended.Search
-import top.yukonga.miuix.kmp.icon.extended.Show
+import top.yukonga.miuix.kmp.icon.symbol.Hide
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.Show
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -256,7 +257,7 @@ internal fun AiConfigPage(
                         trailingIcon = {
                             IconButton(onClick = { keyObscured = !keyObscured }) {
                                 Icon(
-                                    if (keyObscured) MiuixIcons.Show else MiuixIcons.Hide,
+                                    if (keyObscured) MiuixIcons.Symbol.Show.imageVector else MiuixIcons.Symbol.Hide.imageVector,
                                     contentDescription = stringResource(R.string.ai_api_key),
                                 )
                             }
@@ -278,7 +279,7 @@ internal fun AiConfigPage(
                                 }
                             }) {
                                 Icon(
-                                    MiuixIcons.Search,
+                                    MiuixIcons.Symbol.Search.imageVector,
                                     contentDescription = stringResource(R.string.ai_model_picker_title),
                                 )
                             }

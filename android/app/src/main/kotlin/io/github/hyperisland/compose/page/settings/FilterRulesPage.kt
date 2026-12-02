@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.PageSearchField
 import io.github.hyperisland.compose.component.AppCard
@@ -73,8 +74,8 @@ import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.More
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
@@ -273,7 +274,7 @@ internal fun FilterRulesPage(
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
                         PageTopBarIconButton(onClick = onBack) {
-                            Icon(MiuixIcons.Back, stringResource(R.string.back))
+                            Icon(MiuixIcons.Symbol.Back.imageVector, stringResource(R.string.back))
                         }
                     },
                     actions = {
@@ -285,7 +286,7 @@ internal fun FilterRulesPage(
                             ),
                         ) {
                             Icon(
-                                MiuixIcons.More,
+                                MiuixIcons.Symbol.More.imageVector,
                                 stringResource(R.string.list_actions),
                                 tint = MiuixTheme.colorScheme.onSurface,
                                 modifier = Modifier.glassPopupAnchorContent(menuAnchor),
@@ -349,7 +350,7 @@ internal fun FilterRulesPage(
             anchor = menuAnchor,
             anchorContent = {
                 Icon(
-                    MiuixIcons.More,
+                    MiuixIcons.Symbol.More.imageVector,
                     stringResource(R.string.list_actions),
                     tint = MiuixTheme.colorScheme.onSurface,
                 )

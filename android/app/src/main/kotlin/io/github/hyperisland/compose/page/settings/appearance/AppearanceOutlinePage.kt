@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppCard
 import io.github.hyperisland.compose.component.ColorPaletteDialog
@@ -23,7 +24,7 @@ import io.github.hyperisland.compose.data.FlutterPrefsRepository
 import io.github.hyperisland.compose.data.rememberBooleanPreference
 import io.github.hyperisland.compose.data.rememberStringPreference
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.icon.symbol.Next
 
 @Composable
 internal fun AppearanceOutlinePage(prefs: FlutterPrefsRepository, onBack: () -> Unit) {
@@ -82,7 +83,7 @@ internal fun AppearanceOutlinePage(prefs: FlutterPrefsRepository, onBack: () -> 
                     SettingsAction(
                         title = stringResource(R.string.glow_base_color),
                         summary = glowBaseColor.value.ifBlank { stringResource(R.string.default_option) },
-                        endIcon = MiuixIcons.Basic.ArrowRight,
+                        endIcon = MiuixIcons.Symbol.Next.imageVector,
                     ) { colorDialog = true }
                 }
             }

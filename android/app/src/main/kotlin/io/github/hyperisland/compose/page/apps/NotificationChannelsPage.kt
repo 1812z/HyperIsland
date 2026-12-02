@@ -30,6 +30,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppActionTextButton
 import io.github.hyperisland.compose.component.AppActionButton
@@ -64,9 +65,10 @@ import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.icon.extended.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
@@ -76,7 +78,6 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import io.github.hyperisland.compose.component.SettingsIcon
-import top.yukonga.miuix.kmp.icon.extended.Music
 
 @Composable
 internal fun NotificationChannelsPage(
@@ -251,7 +252,7 @@ internal fun NotificationChannelsPage(
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
                         PageTopBarIconButton(onClick = onBack) {
-                            Icon(MiuixIcons.Back, stringResource(R.string.back))
+                            Icon(MiuixIcons.Symbol.Back.imageVector, stringResource(R.string.back))
                         }
                     },
                     actions = {
@@ -272,7 +273,7 @@ internal fun NotificationChannelsPage(
                                 ),
                         ) {
                             Icon(
-                                MiuixIcons.More,
+                                MiuixIcons.Symbol.More.imageVector,
                                 stringResource(R.string.list_actions),
                                 tint = MiuixTheme.colorScheme.onSurface,
                                 modifier = Modifier.glassPopupAnchorContent(menuAnchor),
@@ -312,7 +313,7 @@ internal fun NotificationChannelsPage(
                             ArrowPreference(
                                 title = stringResource(R.string.media_notification),
                                 summary = mediaSettingsSummary(mediaSettings),
-                                startAction = { SettingsIcon(MiuixIcons.Music) },
+                                startAction = { SettingsIcon(MiuixIcons.Symbol.Music1.imageVector) },
                                 insideMargin = CHANNEL_ITEM_MARGIN,
                                 onClick = onOpenMediaSettings,
                             )
@@ -388,7 +389,7 @@ internal fun NotificationChannelsPage(
                                                     modifier = Modifier.size(48.dp),
                                                 ) {
                                                     Icon(
-                                                        MiuixIcons.Settings,
+                                                        MiuixIcons.Symbol.Settings.imageVector,
                                                         stringResource(R.string.channel_settings),
                                                         modifier = Modifier.size(24.dp),
                                                         tint = if (channelEnabled) {
@@ -423,7 +424,7 @@ internal fun NotificationChannelsPage(
             anchor = menuAnchor,
             anchorContent = {
                 Icon(
-                    MiuixIcons.More,
+                    MiuixIcons.Symbol.More.imageVector,
                     stringResource(R.string.list_actions),
                     tint = MiuixTheme.colorScheme.onSurface,
                 )

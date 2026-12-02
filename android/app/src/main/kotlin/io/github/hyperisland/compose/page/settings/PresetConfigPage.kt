@@ -79,6 +79,7 @@ import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventHandler
 import androidx.navigationevent.findViewTreeNavigationEventDispatcherOwner
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppActionButton
 import io.github.hyperisland.compose.component.AppModalIconButton
@@ -142,19 +143,19 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
-import top.yukonga.miuix.kmp.icon.basic.Check
-import top.yukonga.miuix.kmp.icon.basic.Close
-import top.yukonga.miuix.kmp.icon.extended.CloudFill
-import top.yukonga.miuix.kmp.icon.extended.Contacts
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.Help
-import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.icon.extended.Report
-import top.yukonga.miuix.kmp.icon.extended.Share
-import top.yukonga.miuix.kmp.icon.extended.Timer
-import top.yukonga.miuix.kmp.icon.extended.Update
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.CloudFill
+import top.yukonga.miuix.kmp.icon.symbol.Contacts
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.Help
+import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Next
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Report
+import top.yukonga.miuix.kmp.icon.symbol.Share
+import top.yukonga.miuix.kmp.icon.symbol.Timer
+import top.yukonga.miuix.kmp.icon.symbol.Update
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 手机（窄屏）下预设卡片高度。 */
@@ -203,12 +204,12 @@ private data class PresetBadgeSpec(val icon: ImageVector, val tone: PresetBadgeT
 private fun ConfigPreset.presetBadgeSpec(cachedVersion: String?): PresetBadgeSpec? = when {
     local -> when {
         hubId.isBlank() -> null
-        hubStatus == HUB_STATUS_REJECTED -> PresetBadgeSpec(MiuixIcons.Report, PresetBadgeTone.Error)
-        hubStatus == HUB_STATUS_PUBLISHED -> PresetBadgeSpec(MiuixIcons.CloudFill, PresetBadgeTone.Neutral)
-        else -> PresetBadgeSpec(MiuixIcons.Timer, PresetBadgeTone.Warning)
+        hubStatus == HUB_STATUS_REJECTED -> PresetBadgeSpec(MiuixIcons.Symbol.Report.imageVector, PresetBadgeTone.Error)
+        hubStatus == HUB_STATUS_PUBLISHED -> PresetBadgeSpec(MiuixIcons.Symbol.CloudFill.imageVector, PresetBadgeTone.Neutral)
+        else -> PresetBadgeSpec(MiuixIcons.Symbol.Timer.imageVector, PresetBadgeTone.Warning)
     }
     cachedVersion != null && isRemoteVersionNewer(version, cachedVersion) ->
-        PresetBadgeSpec(MiuixIcons.Update, PresetBadgeTone.Neutral)
+        PresetBadgeSpec(MiuixIcons.Symbol.Update.imageVector, PresetBadgeTone.Neutral)
     else -> null
 }
 
@@ -670,7 +671,7 @@ internal fun PresetConfigPage(
                 ),
             ) {
                 Icon(
-                    MiuixIcons.More,
+                    MiuixIcons.Symbol.More.imageVector,
                     menuLabel,
                     tint = MiuixTheme.colorScheme.onSurface,
                     modifier = Modifier.glassPopupAnchorContent(menuAnchor),
@@ -702,7 +703,7 @@ internal fun PresetConfigPage(
                 show = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
                 anchor = menuAnchor,
-                anchorContent = { Icon(MiuixIcons.More, menuLabel, tint = MiuixTheme.colorScheme.onSurface) },
+                anchorContent = { Icon(MiuixIcons.Symbol.More.imageVector, menuLabel, tint = MiuixTheme.colorScheme.onSurface) },
                 entries = menuEntries,
                 backdrop = uiGlassBackdrop(),
                 visuals = uiGlassPopupVisuals(),
@@ -908,7 +909,7 @@ internal fun PresetEntryCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = MiuixIcons.Help,
+                imageVector = MiuixIcons.Symbol.Help.imageVector,
                 contentDescription = null,
                 modifier = Modifier.size(22.dp),
             )
@@ -920,7 +921,7 @@ internal fun PresetEntryCard(
             )
             Spacer(Modifier.width(8.dp))
             Icon(
-                imageVector = MiuixIcons.Basic.ArrowRight,
+                imageVector = MiuixIcons.Symbol.Next.imageVector,
                 contentDescription = null,
                 modifier = Modifier.size(width = 10.dp, height = 16.dp),
             )
@@ -985,14 +986,14 @@ internal fun PresetConfigCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     PresetMetaItem(
-                        icon = MiuixIcons.Contacts,
+                        icon = MiuixIcons.Symbol.Contacts.imageVector,
                         text = preset.author,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (showDownloads) {
                         Spacer(Modifier.width(8.dp))
                         PresetMetaItem(
-                            icon = MiuixIcons.Download,
+                            icon = MiuixIcons.Symbol.Download.imageVector,
                             text = formatDownloadCount(preset.downloads),
                         )
                     }
@@ -1006,7 +1007,7 @@ internal fun PresetConfigCard(
  * 卡片背景水印：一个图标，铺在正文之下、贴在**整张卡片的右下角**。
  *
  * 刻意画得很大又很淡——它是背景而不是角标，正文压在上面必须照样清楚。
- * 复用方式就是 `PresetCardWatermark(icon = MiuixIcons.Xxx, tint = ...)`。
+ * 复用方式就是 `PresetCardWatermark(icon = MiuixIcons.Symbol.Settings.imageVector, tint = ...)`。
  */
 @Composable
 private fun BoxScope.PresetCardWatermark(
@@ -1182,12 +1183,12 @@ private fun NewPresetBottomSheet(
         insideMargin = DpSize(12.dp, 0.dp),
         startAction = {
             AppModalIconButton(onClick = onDismiss) {
-                Icon(MiuixIcons.Basic.Close, contentDescription = stringResource(R.string.close))
+                Icon(MiuixIcons.Symbol.Close1.imageVector, contentDescription = stringResource(R.string.close))
             }
         },
         endAction = {
             AppModalIconButton(onClick = ::save, enabled = canSave) {
-                Icon(MiuixIcons.Basic.Check, contentDescription = stringResource(R.string.save))
+                Icon(MiuixIcons.Symbol.Ok.imageVector, contentDescription = stringResource(R.string.save))
             }
         },
         onDismissRequest = onDismiss,
@@ -1495,7 +1496,7 @@ private fun ApplyPresetBottomSheet(
         insideMargin = DpSize(12.dp, 0.dp),
         startAction = {
             AppModalIconButton(onClick = onDismiss) {
-                Icon(MiuixIcons.Basic.Close, contentDescription = stringResource(R.string.close))
+                Icon(MiuixIcons.Symbol.Close1.imageVector, contentDescription = stringResource(R.string.close))
             }
         },
         endAction = {
@@ -1504,7 +1505,7 @@ private fun ApplyPresetBottomSheet(
                     if (preset.local) {
                         AppModalIconButton(onClick = { showDeleteConfirm = true }) {
                             Icon(
-                                imageVector = MiuixIcons.Delete,
+                                imageVector = MiuixIcons.Symbol.Delete.imageVector,
                                 contentDescription = stringResource(R.string.preset_delete),
                                 tint = MiuixTheme.colorScheme.error,
                             )
@@ -1522,7 +1523,7 @@ private fun ApplyPresetBottomSheet(
                                 .putExtra(Intent.EXTRA_TEXT, link.toString())
                             context.startActivity(Intent.createChooser(send, null))
                         }) {
-                            Icon(MiuixIcons.Share, contentDescription = stringResource(R.string.preset_share))
+                            Icon(MiuixIcons.Symbol.Share.imageVector, contentDescription = stringResource(R.string.preset_share))
                         }
                     }
                 }
@@ -1911,7 +1912,7 @@ private fun ApplyPresetBottomSheet(
                                                     Text(stringResource(R.string.preset_update_config))
                                                     Text("($cachedVersion")
                                                     Icon(
-                                                        imageVector = MiuixIcons.Basic.ArrowRight,
+                                                        imageVector = MiuixIcons.Symbol.Next.imageVector,
                                                         contentDescription = null,
                                                         modifier = Modifier.size(width = 12.dp, height = 12.dp),
                                                     )

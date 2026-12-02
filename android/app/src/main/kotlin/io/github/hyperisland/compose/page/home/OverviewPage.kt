@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.XposedPrefsSyncApp
 import io.github.hyperisland.compose.component.AppActionTextButton
@@ -66,8 +67,8 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Link
+import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -158,7 +159,7 @@ internal fun OverviewPage(
     }
     CollapsingPage(
         title = "HyperIsland",
-        actionIcon = MiuixIcons.Refresh,
+        actionIcon = MiuixIcons.Symbol.Refresh.imageVector,
         actionDescription = stringResource(R.string.restart_scope),
         onAction = { showRestartDialog = true },
         horizontalContentPadding = 12.dp,
@@ -186,7 +187,7 @@ internal fun OverviewPage(
                 SettingsAction(
                     title = stringResource(R.string.support_development),
                     summary = stringResource(R.string.support_development_summary),
-                    endIcon = MiuixIcons.Link,
+                    endIcon = MiuixIcons.Symbol.Link.imageVector,
                     endIconSize = 26.dp,
                     onClick = { context.openUrl(DONATION_URL) },
                 )
@@ -199,14 +200,14 @@ internal fun OverviewPage(
                 SettingsAction(
                     title = stringResource(R.string.documentation),
                     summary = stringResource(R.string.documentation_summary),
-                    endIcon = MiuixIcons.Link,
+                    endIcon = MiuixIcons.Symbol.Link.imageVector,
                     endIconSize = 26.dp,
                     onClick = { context.openUrl(DOCUMENTATION_URL) },
                 )
                 SettingsAction(
                     title = stringResource(R.string.related_resources),
                     summary = stringResource(R.string.related_resources_summary),
-                    endIcon = MiuixIcons.Link,
+                    endIcon = MiuixIcons.Symbol.Link.imageVector,
                     endIconSize = 26.dp,
                     onClick = { context.openUrl(RESOURCES_URL) },
                 )

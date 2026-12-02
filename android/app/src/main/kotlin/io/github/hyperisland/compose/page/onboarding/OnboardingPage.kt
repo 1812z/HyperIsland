@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppActionTextButton
 import io.github.hyperisland.compose.component.AppActionButton
@@ -83,11 +84,11 @@ import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Help
-import top.yukonga.miuix.kmp.icon.extended.Lock
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Help
+import top.yukonga.miuix.kmp.icon.symbol.Lock
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private enum class OnboardingDialog { Environment, FocusUnlock }
@@ -356,7 +357,7 @@ private fun OnboardingHeader(
         if (showCloseButton) {
             IconButton(onClick = onClose) {
                 Icon(
-                    imageVector = MiuixIcons.Close,
+                    imageVector = MiuixIcons.Symbol.Close1.imageVector,
                     contentDescription = stringResource(R.string.onboarding_close),
                 )
             }
@@ -597,12 +598,12 @@ private fun PermissionCard(title: Int, passed: Boolean?, failure: String, checki
                 when {
                     checking || passed == null -> CircularProgressIndicator(size = 22.dp)
                     passed -> Icon(
-                        imageVector = MiuixIcons.Ok,
+                        imageVector = MiuixIcons.Symbol.Ok.imageVector,
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.primary,
                     )
                     else -> Icon(
-                        imageVector = MiuixIcons.Close,
+                        imageVector = MiuixIcons.Symbol.Close1.imageVector,
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.error,
                     )
@@ -887,27 +888,27 @@ private fun onboardingStep(page: Int): OnboardingStep = when (page) {
     1 -> OnboardingStep(
         R.string.onboarding_privacy_title,
         null,
-        MiuixIcons.Lock,
+        MiuixIcons.Symbol.Lock.imageVector,
     )
     2 -> OnboardingStep(
         R.string.onboarding_environment_title,
         R.string.onboarding_environment_subtitle,
-        MiuixIcons.Settings,
+        MiuixIcons.Symbol.Settings.imageVector,
     )
     3 -> OnboardingStep(
         R.string.onboarding_focus_title,
         R.string.onboarding_focus_subtitle,
-        MiuixIcons.Lock,
+        MiuixIcons.Symbol.Lock.imageVector,
     )
     4 -> OnboardingStep(
         R.string.onboarding_style_title,
         R.string.onboarding_style_subtitle,
-        MiuixIcons.Help,
+        MiuixIcons.Symbol.Help.imageVector,
     )
     else -> OnboardingStep(
         R.string.onboarding_finish_title,
         R.string.onboarding_finish_subtitle,
-        MiuixIcons.Ok,
+        MiuixIcons.Symbol.Ok.imageVector,
     )
 }
 

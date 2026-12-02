@@ -746,7 +746,7 @@ object KeepIslandHook : BaseHook() {
             diag { "ignored keep island key=${event.key} visible=${event.visible}" }
             return
         }
-        if (event.visible && event.sourcePackage != "com.android.systemui" &&
+        if (event.visible && !event.isForwardedToast && event.sourcePackage != "com.android.systemui" &&
             event.sourcePackage == foregroundPackage(ctx)
         ) {
             diag { "ignored foreground island key=${event.key} pkg=${event.sourcePackage}" }

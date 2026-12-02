@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppCard
 import io.github.hyperisland.compose.component.DetailPage
@@ -17,7 +18,7 @@ import io.github.hyperisland.compose.component.SectionTitle
 import io.github.hyperisland.compose.component.SettingsAction
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Link
+import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private data class ReferenceProject(
@@ -50,7 +51,7 @@ internal fun ReferencesPage(onBack: () -> Unit) {
                     SettingsAction(
                         title = project.name,
                         summary = project.url,
-                        endIcon = MiuixIcons.Link,
+                        endIcon = MiuixIcons.Symbol.Link.imageVector,
                         endIconSize = 26.dp,
                     ) {
                         context.openUrl(project.url)

@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppActionTextButton
 import io.github.hyperisland.compose.component.AppActionButton
@@ -48,12 +49,12 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.ColorPalette
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Layers
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Image
-import top.yukonga.miuix.kmp.icon.extended.Sidebar
-import top.yukonga.miuix.kmp.icon.extended.Theme
-import top.yukonga.miuix.kmp.icon.extended.Tune
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Image
+import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.Sidebar
+import top.yukonga.miuix.kmp.icon.symbol.Theme
+import top.yukonga.miuix.kmp.icon.symbol.Tune
 
 @Composable
 internal fun ThemeSettingsPage(
@@ -101,7 +102,7 @@ internal fun ThemeSettingsPage(
                 PreferenceSwitch(
                     title = stringResource(R.string.monet_color),
                     summary = stringResource(R.string.monet_color_summary),
-                    icon = MiuixIcons.Theme,
+                    icon = MiuixIcons.Symbol.Theme.imageVector,
                     checked = monetEnabled.value,
                 ) { enabled ->
                     monetEnabled.value = enabled
@@ -110,7 +111,7 @@ internal fun ThemeSettingsPage(
                 AnimatedVisibility(visible = monetEnabled.value) {
                     SettingsActionWithArrow(
                         title = stringResource(R.string.theme_color),
-                        icon = MiuixIcons.Tune,
+                        icon = MiuixIcons.Symbol.Tune.imageVector,
                         summary = stringResource(R.string.theme_color_summary),
                     ) {
                         selectedColor = Color(themeColor.value.toInt())
@@ -124,7 +125,7 @@ internal fun ThemeSettingsPage(
                 PreferenceDropdown(
                     title = stringResource(R.string.navigation_bar_style),
                     summary = null,
-                    icon = MiuixIcons.Sidebar,
+                    icon = MiuixIcons.Symbol.Sidebar.imageVector,
                     items = listOf(
                         stringResource(R.string.default_option),
                         stringResource(R.string.navigation_bar_style_os3),
@@ -138,7 +139,7 @@ internal fun ThemeSettingsPage(
                 PreferenceSwitch(
                     title = stringResource(R.string.glass_effects_master_switch),
                     summary = null,
-                    icon = MiuixIcons.Layers,
+                    icon = MiuixIcons.Symbol.Layers.imageVector,
                     checked = glassEffectsEnabled,
                 ) { enabled ->
                     prefs.putBoolean(PREF_GLASS_EFFECTS_ENABLED, enabled)
@@ -150,7 +151,7 @@ internal fun ThemeSettingsPage(
                 ) {
                     SettingsActionWithArrow(
                         title = stringResource(R.string.blur_effect_settings),
-                        icon = MiuixIcons.Tune,
+                        icon = MiuixIcons.Symbol.Tune.imageVector,
                         onClick = onOpenBlurSettings,
                     )
                 }
@@ -161,7 +162,7 @@ internal fun ThemeSettingsPage(
                     },
                     title = stringResource(R.string.predictive_back_distance),
                     summary = stringResource(R.string.predictive_back_distance_summary),
-                    icon = MiuixIcons.Back,
+                    icon = MiuixIcons.Symbol.Back.imageVector,
                     valueText = "${predictiveBackMaxTranslation.value}%",
                     valueRange = 0f..100f,
                     steps = 19,
@@ -185,7 +186,7 @@ internal fun ThemeSettingsPage(
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 SettingsActionWithArrow(
                     title = stringResource(R.string.wallpaper),
-                    icon = MiuixIcons.Image,
+                    icon = MiuixIcons.Symbol.Image.imageVector,
                     onClick = onOpenWallpaper,
                 )
             }

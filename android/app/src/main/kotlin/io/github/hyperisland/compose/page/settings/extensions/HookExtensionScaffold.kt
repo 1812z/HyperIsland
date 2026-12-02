@@ -7,11 +7,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.DetailPage
 import io.github.hyperisland.compose.component.RestartScopeDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 
 @Composable
 internal fun HookExtensionScaffold(
@@ -26,7 +27,7 @@ internal fun HookExtensionScaffold(
     DetailPage(
         title = title,
         onBack = onBack,
-        actionIcon = MiuixIcons.Refresh,
+        actionIcon = MiuixIcons.Symbol.Refresh.imageVector,
         actionDescription = stringResource(R.string.restart_scope),
         onAction = { showRestartDialog = true },
         snackbarHost = snackbarHost,

@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.compose.component.AppActionTextButton
 import io.github.hyperisland.compose.component.AppActionButton
 import io.github.hyperisland.compose.component.AppTextField
@@ -25,7 +26,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
+import top.yukonga.miuix.kmp.icon.symbol.Close1
 
 @Composable
 internal fun KeepIslandContentListDialog(
@@ -66,7 +67,7 @@ internal fun KeepIslandContentListDialog(
                                 else values.filterIndexed { itemIndex, _ -> itemIndex != index }
                             },
                         ) {
-                            Icon(MiuixIcons.Close, stringResource(R.string.delete))
+                            Icon(MiuixIcons.Symbol.Close1.imageVector, stringResource(R.string.delete))
                         }
                     }
                 }

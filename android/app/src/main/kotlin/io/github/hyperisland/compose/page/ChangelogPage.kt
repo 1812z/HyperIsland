@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.BuildConfig
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppActionButton
@@ -48,7 +49,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -86,7 +87,7 @@ internal fun ChangelogPage(onBack: () -> Unit) {
     DetailPage(
         title = stringResource(R.string.changelog_history),
         onBack = onBack,
-        actionIcon = MiuixIcons.Refresh,
+        actionIcon = MiuixIcons.Symbol.Refresh.imageVector,
         actionDescription = stringResource(R.string.refresh_list),
         onAction = {
             if (!refreshing) {

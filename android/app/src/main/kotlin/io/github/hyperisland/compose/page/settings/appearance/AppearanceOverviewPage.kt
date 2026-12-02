@@ -4,11 +4,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppCard
 import io.github.hyperisland.compose.component.SettingsAction
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.icon.symbol.Next
 
 internal enum class AppearanceSection { Size, Background, Text, Icon, Outline, Animation, MoreUi }
 
@@ -24,7 +25,7 @@ internal fun AppearanceOverviewPage(
                     SettingsAction(
                         title = appearanceSectionTitle(section),
                         summary = appearanceSectionSummary(section),
-                        endIcon = MiuixIcons.Basic.ArrowRight,
+                        endIcon = MiuixIcons.Symbol.Next.imageVector,
                     ) { onOpenSection(section) }
                 }
             }

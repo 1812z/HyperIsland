@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppCard
 import io.github.hyperisland.compose.component.AppActionTextButton
@@ -56,9 +57,9 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.Check
-import top.yukonga.miuix.kmp.icon.basic.Close
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import kotlinx.coroutines.Dispatchers
@@ -144,12 +145,12 @@ internal fun HomeAssistantSubscriptionSheet(
                     SettingsAction(
                         title = stringResource(R.string.ha_trigger_entity),
                         summary = entityLabel(draft.triggerEntityId, draft.triggerAttribute),
-                        endIcon = MiuixIcons.ChevronForward,
+                        endIcon = MiuixIcons.Symbol.ChevronForward.imageVector,
                     ) { pickEntity("trigger") }
                     SettingsAction(
                         title = stringResource(R.string.ha_trigger_attribute),
                         summary = draft.triggerAttribute.ifBlank { stringResource(R.string.ha_attribute_state) },
-                        endIcon = MiuixIcons.ChevronForward,
+                        endIcon = MiuixIcons.Symbol.ChevronForward.imageVector,
                     ) { pickAttribute("trigger") }
                     // 比较方式本身就是个下拉，直接用默认组件留在卡片里，不进弹窗。
                     PreferenceDropdown(
@@ -361,8 +362,8 @@ internal fun HomeAssistantSubscriptionSheet(
         title = stringResource(if (initial == null) R.string.ha_add else R.string.ha_edit),
         backgroundColor = haSheetColor(),
         insideMargin = DpSize(12.dp, 0.dp),
-        startAction = { IconButton(onClick = onDismiss) { Icon(MiuixIcons.Basic.Close, stringResource(R.string.close)) } },
-        endAction = { IconButton(onClick = { onSave(draft) }, enabled = canSave) { Icon(MiuixIcons.Basic.Check, stringResource(R.string.save)) } },
+        startAction = { IconButton(onClick = onDismiss) { Icon(MiuixIcons.Symbol.Close1.imageVector, stringResource(R.string.close)) } },
+        endAction = { IconButton(onClick = { onSave(draft) }, enabled = canSave) { Icon(MiuixIcons.Symbol.Ok.imageVector, stringResource(R.string.save)) } },
         onDismissRequest = onDismiss,
     ) {
         Scaffold(
@@ -674,7 +675,7 @@ private fun HaDurationDialog(
 
 @Composable
 private fun SourceRow(title: String, summary: String, onClick: () -> Unit) {
-    SettingsAction(title = title, summary = summary, endIcon = MiuixIcons.ChevronForward, onClick = onClick)
+    SettingsAction(title = title, summary = summary, endIcon = MiuixIcons.Symbol.ChevronForward.imageVector, onClick = onClick)
 }
 
 @Composable

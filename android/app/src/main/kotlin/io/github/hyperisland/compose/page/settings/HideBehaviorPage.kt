@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppCard
 import io.github.hyperisland.compose.component.DetailPage
@@ -21,12 +22,12 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Hide
-import top.yukonga.miuix.kmp.icon.extended.Lock
-import top.yukonga.miuix.kmp.icon.extended.Pin
-import top.yukonga.miuix.kmp.icon.extended.ScreenMirroring
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Show
+import top.yukonga.miuix.kmp.icon.symbol.Hide
+import top.yukonga.miuix.kmp.icon.symbol.Lock
+import top.yukonga.miuix.kmp.icon.symbol.Pin
+import top.yukonga.miuix.kmp.icon.symbol.ScreenMirroring
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Show
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -65,7 +66,7 @@ internal fun HideBehaviorPage(prefs: FlutterPrefsRepository, onBack: () -> Unit)
                 PreferenceSwitch(
                     title = stringResource(R.string.hide_behavior_master),
                     summary = stringResource(R.string.hide_behavior_master_summary),
-                    icon = MiuixIcons.Settings,
+                    icon = MiuixIcons.Symbol.Settings.imageVector,
                     checked = master,
                 ) {
                     masterState.value = it
@@ -75,49 +76,49 @@ internal fun HideBehaviorPage(prefs: FlutterPrefsRepository, onBack: () -> Unit)
                 PreferenceSwitch(
                     stringResource(R.string.hide_behavior_screen_pinning),
                     stringResource(R.string.hide_behavior_screen_pinning_summary),
-                    MiuixIcons.Pin,
+                    MiuixIcons.Symbol.Pin.imageVector,
                     screenPinningState.value,
                     master,
                 ) { screenPinningState.value = it; prefs.putBoolean(KEY_SCREEN_PINNING, it) }
                 PreferenceSwitch(
                     stringResource(R.string.hide_behavior_bouncer),
                     stringResource(R.string.hide_behavior_bouncer_summary),
-                    MiuixIcons.Lock,
+                    MiuixIcons.Symbol.Lock.imageVector,
                     bouncerState.value,
                     master,
                 ) { bouncerState.value = it; prefs.putBoolean(KEY_BOUNCER, it) }
                 PreferenceSwitch(
                     stringResource(R.string.hide_behavior_fullscreen),
                     stringResource(R.string.hide_behavior_fullscreen_summary),
-                    MiuixIcons.ScreenMirroring,
+                    MiuixIcons.Symbol.ScreenMirroring.imageVector,
                     fullscreenState.value,
                     master,
                 ) { fullscreenState.value = it; prefs.putBoolean(KEY_FULLSCREEN, it) }
                 PreferenceSwitch(
                     stringResource(R.string.hide_behavior_landscape_disable),
                     stringResource(R.string.hide_behavior_landscape_disable_summary),
-                    MiuixIcons.ScreenMirroring,
+                    MiuixIcons.Symbol.ScreenMirroring.imageVector,
                     landscapeState.value,
                     master && !fullscreenState.value,
                 ) { landscapeState.value = it; prefs.putBoolean(KEY_FULLSCREEN_LANDSCAPE_DISABLE, it) }
                 PreferenceSwitch(
                     stringResource(R.string.hide_behavior_screen_locked),
                     stringResource(R.string.hide_behavior_screen_locked_summary),
-                    MiuixIcons.Lock,
+                    MiuixIcons.Symbol.Lock.imageVector,
                     screenLockedState.value,
                     master,
                 ) { screenLockedState.value = it; prefs.putBoolean(KEY_SCREEN_LOCKED, it) }
                 PreferenceSwitch(
                     stringResource(R.string.hide_behavior_notification_center),
                     stringResource(R.string.hide_behavior_notification_center_summary),
-                    MiuixIcons.Hide,
+                    MiuixIcons.Symbol.Hide.imageVector,
                     notificationCenterState.value,
                     master,
                 ) { notificationCenterState.value = it; prefs.putBoolean(KEY_NOTIFICATION_CENTER, it) }
                 PreferenceSwitch(
                     stringResource(R.string.hide_behavior_foreground_app),
                     stringResource(R.string.hide_behavior_foreground_app_summary),
-                    MiuixIcons.Show,
+                    MiuixIcons.Symbol.Show.imageVector,
                     foregroundAppState.value,
                     master,
                 ) { foregroundAppState.value = it; prefs.putBoolean(KEY_FOREGROUND_APP, it) }

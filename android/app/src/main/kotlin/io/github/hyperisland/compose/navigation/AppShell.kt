@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.BuildConfig
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.BarBackdropContent
@@ -137,10 +138,10 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.GridView
-import top.yukonga.miuix.kmp.icon.extended.Home
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Settings
+import top.yukonga.miuix.kmp.icon.symbol.GridView
+import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Settings
 
 private data class RootDestination(@StringRes val title: Int, val icon: ImageVector)
 
@@ -155,10 +156,10 @@ internal fun HyperIslandApp(
     val context = LocalContext.current
     val destinations = remember {
         listOf(
-            RootDestination(R.string.nav_home, MiuixIcons.Home),
-            RootDestination(R.string.nav_apps, MiuixIcons.GridView),
-            RootDestination(R.string.nav_settings, MiuixIcons.Settings),
-            RootDestination(R.string.about, MiuixIcons.Info),
+            RootDestination(R.string.nav_home, MiuixIcons.Symbol.HomeScreen.imageVector),
+            RootDestination(R.string.nav_apps, MiuixIcons.Symbol.GridView.imageVector),
+            RootDestination(R.string.nav_settings, MiuixIcons.Symbol.Settings.imageVector),
+            RootDestination(R.string.about, MiuixIcons.Symbol.Info.imageVector),
         )
     }
     val pagerState = rememberPagerState(pageCount = { destinations.size })

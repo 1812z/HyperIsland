@@ -49,7 +49,7 @@ import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -493,7 +493,7 @@ internal fun SliderResetAction(
                     modifier = Modifier.size(24.dp),
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Refresh,
+                        imageVector = MiuixIcons.Symbol.Refresh.imageVector,
                         contentDescription = stringResource(R.string.restore_default),
                         modifier = Modifier.size(17.dp),
                     )

@@ -49,6 +49,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppCard
 import io.github.hyperisland.compose.component.ColorPaletteDialog
@@ -83,9 +84,9 @@ import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -483,7 +484,7 @@ private fun KeepIslandSceneContent(
                         SettingsAction(
                             title = stringResource(R.string.keep_island_carousel_interval),
                             summary = stringResource(R.string.keep_island_carousel_interval_summary),
-                            endIcon = MiuixIcons.ChevronForward,
+                            endIcon = MiuixIcons.Symbol.ChevronForward.imageVector,
                             enabled = profileEnabled,
                             onClick = onShowInterval,
                         )
@@ -501,7 +502,7 @@ private fun KeepIslandSceneContent(
                                         enabled = profileEnabled,
                                     ) {
                                         Icon(
-                                            MiuixIcons.Refresh,
+                                            MiuixIcons.Symbol.Refresh.imageVector,
                                             stringResource(R.string.restore_default),
                                             tint = if (profileEnabled) {
                                                 MiuixTheme.colorScheme.onSurfaceVariantActions
@@ -573,7 +574,7 @@ private fun KeepIslandSceneContent(
                                     }
                                 }
                             }) {
-                                Icon(MiuixIcons.Close, stringResource(R.string.delete))
+                                Icon(MiuixIcons.Symbol.Close1.imageVector, stringResource(R.string.delete))
                             }
                         }
                     },
@@ -712,7 +713,7 @@ private fun ContentAction(
     SettingsAction(
         title = title,
         summary = preview.ifBlank { stringResource(R.string.keep_island_default_empty) },
-        endIcon = MiuixIcons.ChevronForward,
+        endIcon = MiuixIcons.Symbol.ChevronForward.imageVector,
         enabled = enabled,
         onClick = onClick,
     )
@@ -728,7 +729,7 @@ private fun TextAction(
     SettingsAction(
         title = title,
         summary = value.ifBlank { stringResource(R.string.keep_island_default_empty) },
-        endIcon = MiuixIcons.ChevronForward,
+        endIcon = MiuixIcons.Symbol.ChevronForward.imageVector,
         enabled = enabled,
         onClick = onClick,
     )

@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppCard
 import io.github.hyperisland.compose.component.ColorPaletteDialog
@@ -31,7 +32,7 @@ import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 
 @Composable
 internal fun MusicIslandSpectrumPage(prefs: FlutterPrefsRepository, onBack: () -> Unit) {
@@ -117,14 +118,14 @@ internal fun MusicIslandSpectrumPage(prefs: FlutterPrefsRepository, onBack: () -
                                     summary = gradientStart.value.ifBlank {
                                         stringResource(R.string.ext_spectrum_gradient_start_default)
                                     },
-                                    endIcon = MiuixIcons.ChevronForward,
+                                    endIcon = MiuixIcons.Symbol.ChevronForward.imageVector,
                                 ) { showStartColorDialog.value = true }
                                 SettingsAction(
                                     title = stringResource(R.string.ext_spectrum_gradient_end),
                                     summary = gradientEnd.value.ifBlank {
                                         stringResource(R.string.ext_spectrum_gradient_end_default)
                                     },
-                                    endIcon = MiuixIcons.ChevronForward,
+                                    endIcon = MiuixIcons.Symbol.ChevronForward.imageVector,
                                 ) { showEndColorDialog.value = true }
                             }
                         }
