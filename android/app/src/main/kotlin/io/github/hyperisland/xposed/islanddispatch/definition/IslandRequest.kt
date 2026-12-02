@@ -60,6 +60,10 @@ data class IslandRequest(
     val notificationSilent: Boolean = false,
     val bypassSceneBehavior: Boolean = false,
     val aodIcon: Icon? = null,
+    /** A picture with its original aspect ratio for the expanded island's left side. */
+    val bigIslandLeftImage: Icon? = null,
+    /** A picture with its original aspect ratio alongside the expanded island's right text. */
+    val bigIslandRightImage: Icon? = null,
 ) {
     fun toBundle(): Bundle = Bundle().apply {
         putString(KEY_TITLE, title)
@@ -68,6 +72,8 @@ data class IslandRequest(
         putParcelable(KEY_FOCUS_ICON, focusIcon)
         putParcelable(KEY_RIGHT_ICON, rightIcon)
         putParcelable(KEY_AOD_ICON, aodIcon)
+        putParcelable(KEY_BIG_ISLAND_LEFT_IMAGE, bigIslandLeftImage)
+        putParcelable(KEY_BIG_ISLAND_RIGHT_IMAGE, bigIslandRightImage)
         putInt(KEY_NOTIF_ID, notifId)
         putInt(KEY_TIMEOUT, timeoutSecs)
         putBoolean(KEY_FIRST_FLOAT, firstFloat)
@@ -119,6 +125,8 @@ data class IslandRequest(
         private const val KEY_FOCUS_ICON = "focusIcon"
         private const val KEY_RIGHT_ICON = "rightIcon"
         private const val KEY_AOD_ICON = "aodIcon"
+        private const val KEY_BIG_ISLAND_LEFT_IMAGE = "bigIslandLeftImage"
+        private const val KEY_BIG_ISLAND_RIGHT_IMAGE = "bigIslandRightImage"
         private const val KEY_NOTIF_ID = "notifId"
         private const val KEY_TIMEOUT = "timeoutSecs"
         private const val KEY_FIRST_FLOAT = "firstFloat"
@@ -170,6 +178,8 @@ data class IslandRequest(
             focusIcon = iconFromBundle(b, KEY_FOCUS_ICON),
             rightIcon = iconFromBundle(b, KEY_RIGHT_ICON),
             aodIcon = iconFromBundle(b, KEY_AOD_ICON),
+            bigIslandLeftImage = iconFromBundle(b, KEY_BIG_ISLAND_LEFT_IMAGE),
+            bigIslandRightImage = iconFromBundle(b, KEY_BIG_ISLAND_RIGHT_IMAGE),
             notifId = b.getInt(KEY_NOTIF_ID, IslandDispatchContract.NOTIF_ID),
             timeoutSecs = b.getInt(KEY_TIMEOUT, 5),
             firstFloat = b.getBoolean(KEY_FIRST_FLOAT, true),

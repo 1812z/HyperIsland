@@ -105,6 +105,14 @@ internal object IslandDispatcherNotifier {
             )
 
             islandBuilder.addPicture(HyperPicture("key_island_icon", appIcon))
+            val leftImage = request.bigIslandLeftImage.takeIf { request.showIslandIcon }
+            leftImage?.let {
+                islandBuilder.addPicture(HyperPicture("key_big_island_left_image", it))
+            }
+            val rightImage = request.bigIslandRightImage
+            rightImage?.let {
+                islandBuilder.addPicture(HyperPicture("key_big_island_right_image", it))
+            }
             request.rightIcon?.let {
                 islandBuilder.addPicture(HyperPicture("key_right_island_icon", it))
             }
@@ -134,7 +142,12 @@ internal object IslandDispatcherNotifier {
                 val bigIslandLeft = if (request.showIslandIcon) {
                     ImageTextInfoLeft(
                         type = 1,
-                        picInfo = PicInfo(type = 1, pic = "key_island_icon"),
+                        // Type 4 measures the drawable by aspect ratio instead of forcing a square.
+                        picInfo = if (leftImage != null) {
+                            PicInfo(type = 4, pic = "key_big_island_left_image")
+                        } else {
+                            PicInfo(type = 1, pic = "key_island_icon")
+                        },
                         textInfo = TextInfo(
                             title = request.title,
                             narrowFont = request.showLeftNarrowFont,
@@ -151,20 +164,24 @@ internal object IslandDispatcherNotifier {
                         ),
                     )
                 }
-                val bigIslandRight = request.rightIcon?.let {
-                    ImageTextInfoRight(
-                        // SystemUI's right-side image-only module is type 3.
+                val rightText = TextInfo(
+                    title = request.content,
+                    narrowFont = request.showRightNarrowFont,
+                    showHighlightColor = request.showRightHighlightColor,
+                )
+                val bigIslandRight = when {
+                    rightImage != null -> ImageTextInfoRight(
+                        // The type 2 holder supports text and a picture on the right.
+                        type = 2,
+                        picInfo = PicInfo(type = 4, pic = "key_big_island_right_image"),
+                        textInfo = rightText.takeUnless { request.content.isBlank() },
+                    )
+                    request.rightIcon != null -> ImageTextInfoRight(
                         type = 3,
                         picInfo = PicInfo(type = 1, pic = "key_right_island_icon"),
                     )
-                } ?: ImageTextInfoRight(
-                    type = 2,
-                    textInfo = TextInfo(
-                        title = request.content,
-                        narrowFont = request.showRightNarrowFont,
-                        showHighlightColor = request.showRightHighlightColor,
-                    ),
-                )
+                    else -> ImageTextInfoRight(type = 2, textInfo = rightText)
+                }
                 islandBuilder.setBigIslandInfo(
                     left = bigIslandLeft,
                     right = bigIslandRight,
@@ -196,7 +213,7 @@ internal object IslandDispatcherNotifier {
                     .setCustomRemoteView(mainRemoteViews)
                 if (request.islandEnabled) {
                     islandBuilder.setCustomTinyRemoteView(
-                        createIslandTinyTextRemoteViews(request.title, request.content),
+                        createIslandTinyTextRemoteViews(request.title, request.content, leftImage, rightImage),
                     )
                     request.focusIslandExpandRemoteViews?.let {
                         islandBuilder.setCustomIslandExpandRemoteView(it)
@@ -534,10 +551,33 @@ internal object IslandDispatcherNotifier {
             )
         }
 
-    private fun createIslandTinyTextRemoteViews(title: String, content: String): RemoteViews =
+    private fun createIslandTinyTextRemoteViews(
+        title: String,
+        content: String,
+        leftImage: Icon?,
+        rightImage: Icon?,
+    ): RemoteViews =
         RemoteViews(OWNER_MARKER, R.layout.focus_island_tiny_text).apply {
             setTextViewText(R.id.focus_tiny_left, title)
             setTextViewText(R.id.focus_tiny_right, content)
+            setImageViewIcon(R.id.focus_tiny_left_image, leftImage)
+            setViewVisibility(
+                R.id.focus_tiny_left_image,
+                if (leftImage != null) android.view.View.VISIBLE else android.view.View.GONE,
+            )
+            setImageViewIcon(R.id.focus_tiny_right_image, rightImage)
+            setViewVisibility(
+                R.id.focus_tiny_right_image,
+                if (rightImage != null) android.view.View.VISIBLE else android.view.View.GONE,
+            )
+            setViewVisibility(
+                R.id.focus_tiny_left,
+                if ((leftImage != null || rightImage != null) && title.isBlank()) {
+                    android.view.View.GONE
+                } else {
+                    android.view.View.VISIBLE
+                },
+            )
             setViewVisibility(
                 R.id.focus_tiny_right,
                 if (content.isBlank()) android.view.View.GONE else android.view.View.VISIBLE,

@@ -7,6 +7,14 @@
     android:paddingStart="12dp"
     android:paddingEnd="12dp">
 
+    <ImageView
+        android:id="@+id/focus_tiny_left_image"
+        android:layout_width="wrap_content"
+        android:layout_height="24dp"
+        android:adjustViewBounds="true"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/focus_tiny_left"
         android:layout_width="wrap_content"
@@ -26,5 +34,13 @@
         android:maxLines="1"
         android:textColor="#CCFFFFFF"
         android:textSize="12sp" />
+
+    <ImageView
+        android:id="@+id/focus_tiny_right_image"
+        android:layout_width="wrap_content"
+        android:layout_height="24dp"
+        android:adjustViewBounds="true"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
 
 </LinearLayout>

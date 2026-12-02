@@ -84,6 +84,7 @@ import io.github.hyperisland.compose.page.settings.DebugToolsPage
 import io.github.hyperisland.compose.page.settings.FilterRulesPage
 import io.github.hyperisland.compose.page.settings.IslandOtherPage
 import io.github.hyperisland.compose.page.settings.KeepIslandPage
+import io.github.hyperisland.compose.page.settings.PrivacyIslandPage
 import io.github.hyperisland.compose.page.settings.MiscPage
 import io.github.hyperisland.compose.page.settings.PresetConfigPage
 import io.github.hyperisland.compose.page.settings.ReferencesPage
@@ -188,11 +189,13 @@ internal fun HyperIslandApp(
     var sceneBrightnessShown by remember { mutableStateOf(false) }
     var themeSubpage by remember { mutableStateOf(ThemeSubpage.Wallpaper) }
     var themeSubpageShown by remember { mutableStateOf(false) }
+    var privacyIslandShown by remember { mutableStateOf(false) }
     var extensionDetail by remember { mutableStateOf<HookExtensionDetail?>(null) }
     var extensionSubDetail by remember { mutableStateOf<SystemUiExtensionDetail?>(null) }
     // Keep the last route composed until AnimatedVisibility finishes its exit transition.
     var renderedExtensionSubDetail by remember { mutableStateOf<SystemUiExtensionDetail?>(null) }
     val nestedDetailShown = mediaShown || materialShown || sceneBrightnessShown || themeSubpageShown ||
+        privacyIslandShown ||
         visibleChannelEditor != null || (visibleChannelApp != null && batchChannelTarget != null) ||
         extensionDetail != null
     val extensionSubDetailShown = extensionSubDetail != null
@@ -214,6 +217,7 @@ internal fun HyperIslandApp(
         materialShown = false
         sceneBrightnessShown = false
         themeSubpageShown = false
+        privacyIslandShown = false
         extensionDetail = null
         extensionSubDetail = null
         visibleDetail = detail
@@ -344,6 +348,7 @@ internal fun HyperIslandApp(
     fun closeDetail() {
         detailShown = false
         themeSubpageShown = false
+        privacyIslandShown = false
         batchChannelTarget = null
         batchToastPackages = null
     }
@@ -392,6 +397,7 @@ internal fun HyperIslandApp(
             materialShown = false
             sceneBrightnessShown = false
             themeSubpageShown = false
+            privacyIslandShown = false
             visibleChannelEditor = null
             if (visibleChannelApp != null) batchChannelTarget = null
             extensionDetail = null
@@ -668,7 +674,11 @@ internal fun HyperIslandApp(
                                     onBack = ::closeDetail,
                                 )
                                 SettingsDetail.FilterRules -> FilterRulesPage(prefs, ::closeDetail)
-                                SettingsDetail.KeepIsland -> KeepIslandPage(prefs, ::closeDetail)
+                                SettingsDetail.KeepIsland -> KeepIslandPage(
+                                    prefs = prefs,
+                                    onBack = ::closeDetail,
+                                    onOpenPrivacyIsland = { privacyIslandShown = true },
+                                )
                                 SettingsDetail.HookExtension -> HookExtensionPage(
                                     prefs = prefs,
                                     onOpenDetail = {
@@ -759,6 +769,8 @@ internal fun HyperIslandApp(
                                         prefs = prefs,
                                         onBack = { visibleChannelEditor = null },
                                     )
+                                } else if (visibleDetail == SettingsDetail.KeepIsland) {
+                                    PrivacyIslandPage(prefs, onBack = { privacyIslandShown = false })
                                 } else if (visibleDetail == SettingsDetail.Theme) {
                                     when (themeSubpage) {
                                         ThemeSubpage.BlurEffects -> BlurEffectSettingsPage(

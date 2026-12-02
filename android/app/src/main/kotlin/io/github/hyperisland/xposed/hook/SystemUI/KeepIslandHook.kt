@@ -12,6 +12,7 @@ import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -22,6 +23,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.drawable.Icon
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -33,6 +35,8 @@ import android.view.View
 import android.widget.RemoteViews
 import io.github.hyperisland.R
 import io.github.hyperisland.utils.IslandBehaviorConfig
+import io.github.hyperisland.utils.PrivacyIslandOptions
+import io.github.hyperisland.utils.PrivacyIslandSide
 import io.github.hyperisland.xposed.ConfigManager
 import io.github.hyperisland.xposed.hook.SystemUI.DynamicIslandVisibilityHook
 import io.github.hyperisland.xposed.hook.SystemUI.data.IslandDataManager
@@ -98,6 +102,8 @@ object KeepIslandHook : BaseHook() {
 
     private const val PREF_KEY_CUSTOM_ICON_PATH = "pref_keep_island_custom_icon_path"
 
+    private const val PREF_KEY_PRIVACY_HINT = "pref_keep_island_privacy_hint"
+
     private const val KEEP_ISLAND_NOTIF_ID = 0x4B494B49
 
     private const val KEEP_ISLAND_CHANNEL = "keep_island"
@@ -112,6 +118,13 @@ object KeepIslandHook : BaseHook() {
 
     private const val DATA_UPDATE_INTERVAL_MS = 1000L
 
+    /** 隐私圆点接管常驻岛的停留时长。 */
+    private const val PRIVACY_TAKEOVER_MS = 2000L
+
+    private const val PRIVACY_ICON_DP = 18
+    private const val PRIVACY_ICON_GAP_DP = 2
+    private const val PRIVACY_ICON_STRIP_HEIGHT_DP = 24
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var appContext: android.content.Context? = null
     @Volatile
@@ -123,6 +136,19 @@ object KeepIslandHook : BaseHook() {
 
     @Volatile
     private var autoHideTrackingEnabled = false
+
+    private var privacyWatcherStarted = false
+    private var privacyEnabled = false
+    private var privacyOptions = PrivacyIslandOptions()
+    private var observedPrivacyAccess = PrivacyAccessSnapshot()
+    private val privacySettingsRefresh = Runnable { refreshPrivacyOptions(refreshContent = true) }
+
+    private var privacyAccess = PrivacyAccessSnapshot()
+
+    @Volatile
+    private var privacyTakeover: PrivacyTakeover? = null
+
+    private var privacyPhaseRunnable: Runnable? = null
 
     private var restoreRunnable: Runnable? = null
     @Volatile
@@ -199,12 +225,18 @@ object KeepIslandHook : BaseHook() {
 
     override fun getTag() = TAG
 
+    override fun onConfigChanged() {
+        mainHandler.removeCallbacks(privacySettingsRefresh)
+        mainHandler.post(privacySettingsRefresh)
+    }
+
     private fun refreshFromSettings() {
         mainHandler.postDelayed({
             cachedContentConfig = null
             cachedPanelFocusContent = null
             carouselIndex = 0L
             lastCarouselAdvanceAt = System.currentTimeMillis()
+            refreshPrivacyOptions(refreshContent = false)
             if (profileString(PREF_KEY_FOCUS_CONTENT_TYPE, FOCUS_CONTENT_NOTIFICATION) !=
                 FOCUS_CONTENT_CHARGING
             ) {
@@ -220,6 +252,207 @@ object KeepIslandHook : BaseHook() {
                 }
             }
         }, 500)
+    }
+
+    private fun startPrivacyWatcher(context: Context) {
+        if (privacyWatcherStarted) return
+        privacyWatcherStarted = true
+        refreshPrivacyOptions(refreshContent = false)
+        runCatching {
+            PrivacyAccessMonitor(mainHandler, ::handlePrivacyAccessChanged).start(context) { kind, error ->
+                cachedModule?.let { logError(it, "privacy $kind watcher unavailable: ${error.message}") }
+            }
+        }.onFailure { error ->
+            cachedModule?.let { logError(it, "privacy watcher unavailable: ${error.message}") }
+        }
+    }
+
+    private fun handlePrivacyAccessChanged(snapshot: PrivacyAccessSnapshot, started: Boolean) {
+        observedPrivacyAccess = snapshot
+        val selectedAccess = snapshot.forPermissions(privacyOptions.permissions)
+        if (privacyAccess == selectedAccess) return
+        privacyAccess = selectedAccess
+        if (!privacyEnabled) {
+            cancelPrivacyTakeover(restore = true)
+            return
+        }
+        val context = appContext ?: return
+        val current = privacyTakeover
+        if (selectedAccess.categories.isEmpty()) {
+            // Leave a short access visible for the full takeover duration.
+            if (current != null && !current.expanded) cancelPrivacyTakeover(restore = true)
+        } else if (started && canTakeOverKeepIsland(context)) {
+            showPrivacyTakeover(context)
+        } else if (current != null) {
+            renderPrivacyTakeover(context, current.expanded)
+        }
+    }
+
+    private fun readPrivacyOptions(): PrivacyIslandOptions =
+        PrivacyIslandOptions.decode(ConfigManager.getString(PrivacyIslandOptions.KEY))
+
+    private fun refreshPrivacyOptions(refreshContent: Boolean) {
+        val enabled = ConfigManager.getBoolean(PREF_KEY_PRIVACY_HINT, false)
+        val next = readPrivacyOptions()
+        if (next == privacyOptions && enabled == privacyEnabled) return
+        privacyEnabled = enabled
+        privacyOptions = next
+        privacyAccess = observedPrivacyAccess.forPermissions(next.permissions)
+        if (!enabled || privacyAccess.categories.isEmpty()) {
+            cancelPrivacyTakeover(restore = refreshContent)
+            return
+        }
+        val context = appContext ?: return
+        val current = privacyTakeover
+        if (current != null || canTakeOverKeepIsland(context)) {
+            renderPrivacyTakeover(context, expanded = current?.expanded == true, refreshContent = refreshContent)
+        }
+    }
+
+    /** 只有常驻岛真的在显示时才接管：被真实通知挤掉、横屏隐藏、息屏都直接跳过。 */
+    private fun canTakeOverKeepIsland(context: Context): Boolean {
+        if (!posted || !shouldPostKeepNotification()) return false
+        if (defaultDisplayState(context) == Display.STATE_OFF) return false
+        return shouldEnableIsland(context)
+    }
+
+    private fun showPrivacyTakeover(context: Context) {
+        renderPrivacyTakeover(context, expanded = true)
+        if (privacyTakeover?.expanded == true) schedulePrivacyDotPhase()
+    }
+
+    private fun schedulePrivacyDotPhase() {
+        cancelPrivacyPhase()
+        val runnable = Runnable {
+            privacyPhaseRunnable = null
+            val ctx = appContext ?: return@Runnable
+            if (privacyAccess.categories.isEmpty()) {
+                privacyTakeover = null
+                updateKeepIslandContent(ctx, force = true)
+                syncPrivacyDot()
+            } else {
+                renderPrivacyTakeover(ctx, expanded = false)
+            }
+        }
+        privacyPhaseRunnable = runnable
+        mainHandler.postDelayed(runnable, PRIVACY_TAKEOVER_MS)
+    }
+
+    private fun cancelPrivacyPhase() {
+        privacyPhaseRunnable?.let(mainHandler::removeCallbacks)
+        privacyPhaseRunnable = null
+    }
+
+    private fun renderPrivacyTakeover(context: Context, expanded: Boolean, refreshContent: Boolean = true) {
+        val categories = privacyAccess.categories
+        if (categories.isEmpty()) {
+            cancelPrivacyTakeover(restore = true)
+            return
+        }
+        val packageName = privacyAccess.packageName
+        val permissionNames = if (expanded && privacyOptions.permissionNameSide != PrivacyIslandSide.HIDDEN) {
+            val resources = context.moduleContext().resources
+            val separator = runCatching { resources.getString(R.string.privacy_island_name_separator) }
+                .getOrDefault(", ")
+            categories.joinToString(separator) { access ->
+                runCatching { resources.getString(access.permission.labelRes) }
+                    .getOrDefault(access.permission.storageValue)
+            }
+        } else ""
+        val applicationName = if (expanded && privacyOptions.applicationNameSide != PrivacyIslandSide.HIDDEN) {
+            applicationLabel(context, packageName)
+        } else ""
+        val texts = privacyOptions.visibleTexts(permissionNames, applicationName)
+        val showExpanded = expanded && privacyOptions.hasExpandedContent(texts)
+        val wasExpanded = privacyTakeover?.expanded == true
+        if (!showExpanded) cancelPrivacyPhase()
+        val iconSide = if (showExpanded) privacyOptions.iconSide else PrivacyIslandSide.HIDDEN
+        val iconStrip = if (iconSide != PrivacyIslandSide.HIDDEN) createPrivacyIcon(context, categories) else null
+        privacyTakeover = PrivacyTakeover(
+            categories = categories,
+            expanded = showExpanded,
+            icon = when {
+                iconStrip == null -> null
+                categories.size == 1 -> iconStrip
+                else -> createPrivacyIcon(context, listOf(categories.last()))
+            },
+            iconStrip = iconStrip,
+            iconSide = iconSide,
+            color = categories.last().color,
+            texts = texts.first.ifBlank { " " } to texts.second,
+        )
+        if (refreshContent && (showExpanded || wasExpanded)) updateKeepIslandContent(context, force = true)
+        syncPrivacyDot()
+        diag { "privacy takeover categories=$categories expanded=$showExpanded pkg=$packageName" }
+    }
+
+    private fun syncPrivacyDot() {
+        val takeover = privacyTakeover
+        val showDot = takeover != null && !takeover.expanded && privacyEnabled
+        if (!showDot) {
+            PrivacyDotOverlay.setColor(null)
+            return
+        }
+        PrivacyDotOverlay.setColor(privacyAccess.dotAccess?.let { Color.parseColor(it.color) }, privacyOptions.dotSide)
+    }
+
+    private fun cancelPrivacyTakeover(restore: Boolean) {
+        cancelPrivacyPhase()
+        val wasExpanded = privacyTakeover?.expanded == true
+        privacyTakeover = null
+        PrivacyDotOverlay.setColor(null)
+        if (restore && wasExpanded) appContext?.let { updateKeepIslandContent(it, force = true) }
+    }
+
+    private fun createPrivacyIcon(context: Context, categories: List<PrivacyAccess>): Icon {
+        val resources = context.resources
+        val size = privacyPx(context, PRIVACY_ICON_DP)
+        val gap = privacyPx(context, PRIVACY_ICON_GAP_DP)
+        val height = privacyPx(context, PRIVACY_ICON_STRIP_HEIGHT_DP)
+        val width = size * categories.size + gap * (categories.size - 1)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val top = (height - size) / 2
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        categories.forEachIndexed { index, category ->
+            val left = index * (size + gap)
+            val color = Color.parseColor(category.color)
+            val id = resources.getIdentifier(category.systemIcon, "drawable", "com.android.systemui")
+                .takeIf { it != 0 }
+                ?: resources.getIdentifier(category.systemIcon, "drawable", "android")
+            val drawable = runCatching { context.getDrawable(id) }.getOrNull()
+                ?: runCatching {
+                    context.getDrawable(resources.getIdentifier(category.fallbackIcon, "drawable", "android"))
+                }.getOrNull()
+            if (drawable != null) {
+                drawable.mutate().apply {
+                    setTint(color)
+                    setBounds(left, top, left + size, top + size)
+                    draw(canvas)
+                }
+            } else {
+                paint.color = color
+                canvas.drawCircle(left + size / 2f, height / 2f, size / 4f, paint)
+            }
+        }
+        return Icon.createWithBitmap(bitmap)
+    }
+
+    private fun privacyPx(context: Context, dp: Int): Int =
+        (dp * context.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+
+    private fun applicationLabel(context: Context, packageName: String): String {
+        if (packageName.isBlank()) return ""
+        return runCatching {
+            val pm = context.packageManager
+            val info = if (Build.VERSION.SDK_INT >= 33) {
+                pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(packageName, 0)
+            }
+            pm.getApplicationLabel(info).toString()
+        }.getOrElse { packageName.substringAfterLast('.') }
     }
 
     override fun onInit(module: XposedModule, param: PackageLoadedParam) {
@@ -484,6 +717,7 @@ object KeepIslandHook : BaseHook() {
                     registerSceneStateReceiver(app.applicationContext)
                     registerSettingsRefreshReceiver(app.applicationContext)
                     registerStatusBarTintListener()
+                    startPrivacyWatcher(app.applicationContext)
                     mainHandler.post { evaluateKeepIsland() }
                     mainHandler.postDelayed({ evaluateKeepIsland() }, 3000)
                 }
@@ -626,24 +860,36 @@ object KeepIslandHook : BaseHook() {
 
     private fun postKeepIsland(context: android.content.Context, restore: Boolean) {
         try {
-            val highlightColor = profileString(PREF_KEY_HIGHLIGHT_COLOR, "")
+            val takeover = privacyTakeover
+            val takeoverExpanded = takeover?.expanded == true
+            val configuredHighlight = profileString(PREF_KEY_HIGHLIGHT_COLOR, "")
                 .takeIf { it.isNotBlank() }
-            val showLeftHighlight = highlightColor != null &&
-                    profileBoolean(PREF_KEY_LEFT_HIGHLIGHT, false)
-            val showRightHighlight = highlightColor != null &&
-                    profileBoolean(PREF_KEY_RIGHT_HIGHLIGHT, false)
-            val texts: Pair<String, String> = resolveKeepIslandTexts()
+            val highlightColor = if (takeoverExpanded) takeover.color else configuredHighlight
+            val showLeftHighlight = if (takeoverExpanded) takeover.texts.first.isNotBlank()
+                else configuredHighlight != null && profileBoolean(PREF_KEY_LEFT_HIGHLIGHT, false)
+            val showRightHighlight = if (takeoverExpanded) takeover.texts.second.isNotBlank()
+                else configuredHighlight != null && profileBoolean(PREF_KEY_RIGHT_HIGHLIGHT, false)
+            val texts = if (takeoverExpanded) takeover.texts else resolveKeepIslandTexts()
             val focusEnabled = profileBoolean(PREF_KEY_FOCUS_NOTIFICATION, false)
             val showNotification = profileBoolean(PREF_KEY_SHOW_NOTIFICATION, false)
-            val focusContent = resolveFocusContent(context, focusEnabled || showNotification)
+            val baseFocusContent = resolveFocusContent(context, focusEnabled || showNotification)
+            val focusContent = if (!takeoverExpanded) baseFocusContent else baseFocusContent.copy(
+                title = " ",
+                content = takeover.focusText,
+                signature = baseFocusContent.signature + "\u0000privacy\u0000" +
+                        takeover.categories.joinToString(",") + takeover.iconSide.name,
+            )
             val islandEnabled = shouldEnableIsland(context)
-            val showIslandIcon = profileBoolean(PREF_KEY_SHOW_ISLAND_ICON, false)
+            val showIslandIcon = if (takeoverExpanded) takeover.leftIconStrip != null
+                else profileBoolean(PREF_KEY_SHOW_ISLAND_ICON, false)
             val customIconPath = profileString(PREF_KEY_CUSTOM_ICON_PATH, "")
             val contentIntent = createLaunchAppIntent(context)
             val request = IslandRequest(
                 title = texts.first,
                 content = texts.second,
-                icon = loadCustomIcon(customIconPath),
+                icon = takeover?.icon ?: loadCustomIcon(customIconPath),
+                bigIslandLeftImage = takeover?.leftIconStrip,
+                bigIslandRightImage = takeover?.rightIconStrip,
                 notifId = KEEP_ISLAND_NOTIF_ID,
                 timeoutSecs = Int.MAX_VALUE,
                 firstFloat = false,
@@ -701,19 +947,29 @@ object KeepIslandHook : BaseHook() {
     ) {
         if (!posted || !shouldPostKeepNotification()) return
         if (defaultDisplayState(context) == Display.STATE_OFF) return
-        val texts: Pair<String, String> = resolveKeepIslandTexts()
+        val takeover = privacyTakeover
+        val takeoverExpanded = takeover?.expanded == true
+        val texts = if (takeoverExpanded) takeover.texts else resolveKeepIslandTexts()
         try {
-            val highlightColor = profileString(PREF_KEY_HIGHLIGHT_COLOR, "")
+            val configuredHighlight = profileString(PREF_KEY_HIGHLIGHT_COLOR, "")
                 .takeIf { it.isNotBlank() }
-            val showLeftHighlight = highlightColor != null &&
-                    profileBoolean(PREF_KEY_LEFT_HIGHLIGHT, false)
-            val showRightHighlight = highlightColor != null &&
-                    profileBoolean(PREF_KEY_RIGHT_HIGHLIGHT, false)
+            val highlightColor = if (takeoverExpanded) takeover.color else configuredHighlight
+            val showLeftHighlight = if (takeoverExpanded) takeover.texts.first.isNotBlank()
+                else configuredHighlight != null && profileBoolean(PREF_KEY_LEFT_HIGHLIGHT, false)
+            val showRightHighlight = if (takeoverExpanded) takeover.texts.second.isNotBlank()
+                else configuredHighlight != null && profileBoolean(PREF_KEY_RIGHT_HIGHLIGHT, false)
             val focusEnabled = profileBoolean(PREF_KEY_FOCUS_NOTIFICATION, false)
             val showNotification = profileBoolean(PREF_KEY_SHOW_NOTIFICATION, false)
-            val focusContent = resolveFocusContent(context, focusEnabled || showNotification)
+            val baseFocusContent = resolveFocusContent(context, focusEnabled || showNotification)
+            val focusContent = if (!takeoverExpanded) baseFocusContent else baseFocusContent.copy(
+                title = " ",
+                content = takeover.focusText,
+                signature = baseFocusContent.signature + "\u0000privacy\u0000" +
+                        takeover.categories.joinToString(",") + takeover.iconSide.name,
+            )
             val islandEnabled = shouldEnableIsland(context)
-            val showIslandIcon = profileBoolean(PREF_KEY_SHOW_ISLAND_ICON, false)
+            val showIslandIcon = if (takeoverExpanded) takeover.leftIconStrip != null
+                else profileBoolean(PREF_KEY_SHOW_ISLAND_ICON, false)
             val customIconPath = profileString(PREF_KEY_CUSTOM_ICON_PATH, "")
             val contentIntent = createLaunchAppIntent(context)
             val signature = contentSignature(
@@ -732,7 +988,9 @@ object KeepIslandHook : BaseHook() {
             val request = IslandRequest(
                 title = texts.first,
                 content = texts.second,
-                icon = loadCustomIcon(customIconPath),
+                icon = takeover?.icon ?: loadCustomIcon(customIconPath),
+                bigIslandLeftImage = takeover?.leftIconStrip,
+                bigIslandRightImage = takeover?.rightIconStrip,
                 notifId = KEEP_ISLAND_NOTIF_ID,
                 timeoutSecs = Int.MAX_VALUE,
                 firstFloat = false,
@@ -1704,6 +1962,7 @@ object KeepIslandHook : BaseHook() {
             autoHideTrackingEnabled = false
             lastContentUpdateSignature = null
             cachedPanelFocusContent = null
+            cancelPrivacyTakeover(restore = false)
             cancelPeriodicDataUpdate()
             cachedModule?.let { log(it) { "keep island cancelled" } }
         } catch (e: Exception) {
@@ -1857,6 +2116,23 @@ object KeepIslandHook : BaseHook() {
         val aodRemoteViews: RemoteViews?,
         val signature: String,
     )
+
+    private data class PrivacyTakeover(
+        val categories: List<PrivacyAccess>,
+        val expanded: Boolean,
+        val icon: Icon?,
+        val iconStrip: Icon?,
+        val iconSide: PrivacyIslandSide,
+        val color: String,
+        val texts: Pair<String, String>,
+    ) {
+        val leftIconStrip: Icon?
+            get() = iconStrip.takeIf { iconSide == PrivacyIslandSide.LEFT }
+        val rightIconStrip: Icon?
+            get() = iconStrip.takeIf { iconSide == PrivacyIslandSide.RIGHT }
+        val focusText: String
+            get() = listOf(texts.first, texts.second).filter { it.isNotBlank() }.joinToString(" · ")
+    }
 
     private data class PanelPalette(
         val primary: Int,

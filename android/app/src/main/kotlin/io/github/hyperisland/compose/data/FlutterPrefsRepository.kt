@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.github.hyperisland.utils.IslandBehaviorConfig
 import io.github.hyperisland.utils.IslandMediaBackgroundConfig
+import io.github.hyperisland.utils.PrivacyIslandOptions
 import io.github.hyperisland.utils.SoftGlassSceneBrightnessConfig
 import io.github.hyperisland.compose.data.channel.ChannelSettings
 import io.github.hyperisland.compose.data.channel.ChannelSettingsPatch
@@ -120,6 +121,7 @@ internal data class KeepIslandSettings(
     val masterEnabled: Boolean = true,
     val autoHide: Boolean = true,
     val hideLandscape: Boolean = false,
+    val privacyHint: Boolean = false,
     val defaultProfile: KeepIslandProfile = KeepIslandProfile(),
     val chargingFollowDefault: Boolean = true,
     val chargingProfile: KeepIslandProfile = KeepIslandProfile(),
@@ -632,6 +634,7 @@ class FlutterPrefsRepository(context: Context) {
             masterEnabled = getBoolean(KEY_KEEP_ISLAND_MASTER, true),
             autoHide = getBoolean(KEY_KEEP_ISLAND_AUTO_HIDE, true),
             hideLandscape = getBoolean(KEY_KEEP_ISLAND_HIDE_LANDSCAPE, false),
+            privacyHint = getBoolean(KEY_KEEP_ISLAND_PRIVACY_HINT, false),
             defaultProfile = defaultProfile,
             chargingFollowDefault = getBoolean(KEY_KEEP_ISLAND_CHARGING_FOLLOW_DEFAULT, true),
             chargingProfile = keepIslandProfile(
@@ -646,10 +649,18 @@ class FlutterPrefsRepository(context: Context) {
         )
     }
 
+    internal fun privacyIslandOptions(): PrivacyIslandOptions =
+        PrivacyIslandOptions.decode(getString(PrivacyIslandOptions.KEY))
+
+    internal fun setPrivacyIslandOptions(value: PrivacyIslandOptions) {
+        putString(PrivacyIslandOptions.KEY, value.encode())
+    }
+
     internal fun setKeepIslandSettings(previous: KeepIslandSettings, value: KeepIslandSettings) {
         putBooleanIfChanged(KEY_KEEP_ISLAND_MASTER, previous.masterEnabled, value.masterEnabled)
         putBooleanIfChanged(KEY_KEEP_ISLAND_AUTO_HIDE, previous.autoHide, value.autoHide)
         putBooleanIfChanged(KEY_KEEP_ISLAND_HIDE_LANDSCAPE, previous.hideLandscape, value.hideLandscape)
+        putBooleanIfChanged(KEY_KEEP_ISLAND_PRIVACY_HINT, previous.privacyHint, value.privacyHint)
         putBooleanIfChanged(
             KEY_KEEP_ISLAND_CHARGING_FOLLOW_DEFAULT,
             previous.chargingFollowDefault,
@@ -946,6 +957,7 @@ class FlutterPrefsRepository(context: Context) {
         const val KEY_KEEP_ISLAND_SHOW_NOTIFICATION = "pref_keep_island_show_notification"
         const val KEY_KEEP_ISLAND_AUTO_HIDE = "pref_keep_island_auto_hide"
         const val KEY_KEEP_ISLAND_HIDE_LANDSCAPE = "pref_keep_island_hide_landscape"
+        const val KEY_KEEP_ISLAND_PRIVACY_HINT = "pref_keep_island_privacy_hint"
         const val KEY_KEEP_ISLAND_HIGHLIGHT_COLOR = "pref_keep_island_highlight_color"
         const val KEY_KEEP_ISLAND_LEFT_HIGHLIGHT = "pref_keep_island_left_highlight"
         const val KEY_KEEP_ISLAND_RIGHT_HIGHLIGHT = "pref_keep_island_right_highlight"
