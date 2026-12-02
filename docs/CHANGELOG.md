@@ -8,6 +8,20 @@ import ReleaseHistory from './.vitepress/components/ReleaseHistory.vue'
 
 <div class="changelog-source" hidden>
 
+# V3.3.4(2026-12-02)
+## 功能
+- 新增隐私权限上岛
+- 新增禁用状态栏隐私圆点
+- 蓝牙岛适配耳机/手表/音箱等设备图标
+- 支持忽略媒体卡片背景修改
+- 支持云端预设分享和导入
+
+## 优化 & 修复
+- 更新依赖
+- 修复部分隐藏行为失效问题
+- 修复部分界面问题
+
+
 # V3.3.3(2026-11-25)
 ## 功能
 - 新增小岛光效(外观/轮廓)
