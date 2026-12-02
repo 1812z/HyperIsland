@@ -305,6 +305,11 @@ internal val ConfigSectionGroups: List<ConfigSection> = listOf(
                         exactKeys = listOf("pref_unlock_all_focus"),
                     ),
                     ConfigSection(
+                        id = "ext_disable_status_bar_privacy_dot",
+                        titleRes = R.string.ext_disable_status_bar_privacy_dot,
+                        exactKeys = listOf("pref_disable_status_bar_privacy_dot"),
+                    ),
+                    ConfigSection(
                         id = "ext_face_unlock_icon",
                         titleRes = R.string.ext_hide_face_icon,
                         exactKeys = listOf("pref_hide_lockscreen_face_unlock_icon"),
