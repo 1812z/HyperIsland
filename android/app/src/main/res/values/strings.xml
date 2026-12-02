@@ -267,6 +267,9 @@
     <string name="privacy_island_permission_name">Show permission names</string>
     <string name="privacy_island_application_name">Show app name</string>
     <string name="privacy_island_dot">Privacy dot</string>
+    <string name="privacy_island_dot_scope">Privacy dot visibility</string>
+    <string name="privacy_island_dot_scope_keep">Always-on island only</string>
+    <string name="privacy_island_dot_scope_all">All islands</string>
     <string name="privacy_island_icon">Privacy icons</string>
     <string name="privacy_island_permission_types">Permissions to show</string>
     <string name="privacy_island_hidden">Hidden</string>
@@ -349,6 +352,9 @@
     <string name="keep_island_text_invert_status_bar">Opposite color of status bar icon</string>
     <string name="clear">Clear</string>
     <string name="hook_extension">Hook Extension</string>
+    <string name="settings_extensions">Extensions</string>
+    <string name="more_islands">More Islands</string>
+    <string name="privacy_island_keep_required">Enable the always-on island first</string>
     <string name="system_settings">System Settings</string>
     <string name="ext_island_features">Island features</string>
     <string name="ext_download_manager">Download Manager</string>
@@ -378,6 +384,7 @@
     <string name="ext_heart_rate_summary">%1$s · Read a standard Bluetooth heart rate broadcast and show live heart rate in the island</string>
     <string name="ext_charge_summary">%1$s · Replace the power or battery segment in Charging Island</string>
     <string name="ext_face_summary">%1$s · Adds an unlock-state Island to the lock screen</string>
+    <string name="ext_privacy_island_summary">%1$s · Show privacy indicators on the island</string>
     <string name="ext_hide_face_icon">Disable Face Unlock Icon</string>
     <string name="ext_hide_face_icon_summary">Hide the face recognition graphic on the lock screen without affecting face unlock</string>
     <string name="ext_lockscreen_device_center">Lock screen device center</string>

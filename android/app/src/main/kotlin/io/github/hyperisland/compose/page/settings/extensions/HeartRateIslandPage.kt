@@ -144,7 +144,7 @@ internal fun HeartRateIslandPage(prefs: FlutterPrefsRepository, onBack: () -> Un
                         prefs.putBoolean(KEY_HEART_RATE_ISLAND, value)
                         if (!value) showDeviceDialog.value = false
                         notifyRuntime(enabledValue = value)
-                        if (value) show(restartRequired)
+                        show(restartRequired)
                     }
                 }
                 AnimatedVisibility(enabled.value) {

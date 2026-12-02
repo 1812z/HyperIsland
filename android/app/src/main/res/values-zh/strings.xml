@@ -273,6 +273,9 @@
     <string name="privacy_island_permission_name">显示权限名称</string>
     <string name="privacy_island_application_name">显示应用名称</string>
     <string name="privacy_island_dot">隐私圆点</string>
+    <string name="privacy_island_dot_scope">隐私圆点显示范围</string>
+    <string name="privacy_island_dot_scope_keep">仅常驻岛</string>
+    <string name="privacy_island_dot_scope_all">所有岛</string>
     <string name="privacy_island_icon">隐私图标</string>
     <string name="privacy_island_permission_types">权限提示类型</string>
     <string name="privacy_island_hidden">不显示</string>
@@ -355,6 +358,9 @@
     <string name="keep_island_text_invert_status_bar">与状态栏图标颜色相反</string>
     <string name="clear">清除</string>
     <string name="hook_extension">Hook拓展</string>
+    <string name="settings_extensions">拓展</string>
+    <string name="more_islands">更多岛</string>
+    <string name="privacy_island_keep_required">未开启常驻岛，请先启用</string>
     <string name="system_settings">系统设置</string>
     <string name="ext_island_features">超级岛功能</string>
     <string name="ext_download_manager">下载管理程序</string>
@@ -384,6 +390,7 @@
     <string name="ext_heart_rate_summary">%1$s · 读取标准蓝牙心率广播，并在超级岛实时显示心率</string>
     <string name="ext_charge_summary">%1$s · 替换充电超级岛中的功率或电量片段</string>
     <string name="ext_face_summary">%1$s · 为锁屏界面新增解锁状态超级岛</string>
+    <string name="ext_privacy_island_summary">%1$s · 隐私提示上岛</string>
     <string name="ext_hide_face_icon">禁用人脸解锁图标</string>
     <string name="ext_hide_face_icon_summary">隐藏锁屏界面的人脸识别图案，不影响人脸解锁功能</string>
     <string name="ext_lockscreen_device_center">锁屏负一屏设备中心</string>

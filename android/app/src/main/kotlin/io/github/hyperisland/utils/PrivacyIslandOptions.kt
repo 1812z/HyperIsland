@@ -2,6 +2,8 @@ package io.github.hyperisland.utils
 
 import io.github.hyperisland.R
 
+internal const val KEEP_ISLAND_MASTER_KEY = "pref_keep_island_master_enabled"
+
 internal enum class PrivacyIslandSide(val storageValue: String, val labelRes: Int) {
     HIDDEN("hidden", R.string.privacy_island_hidden),
     LEFT("left", R.string.left_side),
@@ -14,12 +16,18 @@ internal enum class PrivacyPermission(val storageValue: String, val labelRes: In
     MICROPHONE("microphone", R.string.privacy_island_microphone),
 }
 
+internal enum class PrivacyDotScope(val storageValue: String, val labelRes: Int) {
+    KEEP_ISLAND("keep", R.string.privacy_island_dot_scope_keep),
+    ALL_ISLANDS("all", R.string.privacy_island_dot_scope_all),
+}
+
 internal data class PrivacyIslandOptions(
     val permissionNameSide: PrivacyIslandSide = PrivacyIslandSide.HIDDEN,
     val applicationNameSide: PrivacyIslandSide = PrivacyIslandSide.RIGHT,
     val dotSide: PrivacyIslandSide = PrivacyIslandSide.RIGHT,
     val permissions: Set<PrivacyPermission> = PrivacyPermission.entries.toSet(),
     val iconSide: PrivacyIslandSide = PrivacyIslandSide.LEFT,
+    val dotScope: PrivacyDotScope = PrivacyDotScope.KEEP_ISLAND,
 ) {
     fun movePermissionName(side: PrivacyIslandSide): PrivacyIslandOptions = copy(
         permissionNameSide = side,
@@ -47,19 +55,24 @@ internal data class PrivacyIslandOptions(
     fun hasExpandedContent(texts: Pair<String, String>): Boolean =
         iconSide != PrivacyIslandSide.HIDDEN || texts.first.isNotBlank() || texts.second.isNotBlank()
 
+    fun needsKeepIsland(keepIslandEnabled: Boolean): Boolean =
+        dotScope == PrivacyDotScope.KEEP_ISLAND && !keepIslandEnabled
+
     fun encode(): String = listOf(
         permissionNameSide.storageValue,
         applicationNameSide.storageValue,
         dotSide.storageValue,
         PrivacyPermission.entries.filter { it in permissions }.joinToString(",") { it.storageValue },
         iconSide.storageValue,
+        dotScope.storageValue,
     ).joinToString("|")
 
     companion object {
+        const val ENABLED_KEY = "pref_keep_island_privacy_hint"
         const val KEY = "pref_keep_island_privacy_options"
 
         fun decode(raw: String): PrivacyIslandOptions {
-            val values = raw.split('|', limit = 5)
+            val values = raw.split('|', limit = 6)
             fun side(index: Int, fallback: PrivacyIslandSide): PrivacyIslandSide =
                 PrivacyIslandSide.entries.firstOrNull { it.storageValue == values.getOrNull(index) }
                     ?: fallback
@@ -74,6 +87,8 @@ internal data class PrivacyIslandOptions(
                 permissions = PrivacyPermission.entries.filter { it.storageValue in selected }.toSet()
                     .ifEmpty { PrivacyPermission.entries.toSet() },
                 iconSide = side(4, PrivacyIslandSide.LEFT),
+                dotScope = PrivacyDotScope.entries.firstOrNull { it.storageValue == values.getOrNull(5) }
+                    ?: PrivacyDotScope.KEEP_ISLAND,
             )
         }
     }

@@ -31,7 +31,7 @@ import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 @Composable
 internal fun SystemUiHookPage(
     prefs: FlutterPrefsRepository,
-    onOpenDetail: (SystemUiExtensionDetail) -> Unit,
+    onOpenDetail: (ExtensionSettingsDetail) -> Unit,
     onBack: () -> Unit,
 ) {
     val actions = rememberHookScopeActions()
@@ -53,11 +53,6 @@ internal fun SystemUiHookPage(
             LOCKSCREEN_PAGE_MODE_WIDGETS,
     )
     val unlockAll = rememberBooleanPreference(prefs, KEY_UNLOCK_ALL_FOCUS, false)
-    val bluetooth = rememberBooleanPreference(prefs, KEY_BLUETOOTH_ISLAND, false)
-    val heartRate = rememberBooleanPreference(prefs, KEY_HEART_RATE_ISLAND, false)
-    val charge = rememberBooleanPreference(prefs, KEY_CHARGE_ISLAND, false)
-    val musicIslandSpectrum = rememberBooleanPreference(prefs, KEY_MUSIC_ISLAND_SPECTRUM, false)
-    val faceUnlock = rememberBooleanPreference(prefs, KEY_FACE_UNLOCK_ISLAND, false)
     val hideFaceIcon = rememberBooleanPreference(prefs, KEY_HIDE_FACE_UNLOCK_ICON, false)
     val iconAdjustment = rememberBooleanPreference(prefs, KEY_SMALL_ICON_ADJUSTMENT, false)
     val iconOpacityState = remember(KEY_SMALL_ICON_OPACITY) {
@@ -125,7 +120,7 @@ internal fun SystemUiHookPage(
                         if (lockscreenNegativePage.value) R.string.state_enabled else R.string.state_disabled,
                     ),
                     endIcon = MiuixIcons.ChevronForward,
-                ) { onOpenDetail(SystemUiExtensionDetail.LockscreenNegativePage) }
+                ) { onOpenDetail(ExtensionSettingsDetail.LockscreenNegativePage) }
                 PreferenceSwitch(
                     title = stringResource(R.string.ext_unlock_all_focus),
                     summary = stringResource(R.string.ext_unlock_all_focus_summary),
@@ -221,51 +216,6 @@ internal fun SystemUiHookPage(
                         actions.show(restartRequired)
                     }
                 }
-            }
-        }
-        item {
-            SectionTitle(stringResource(R.string.ext_island_features))
-            AppCard(modifier = Modifier.fillMaxWidth()) {
-                SettingsAction(
-                    title = stringResource(R.string.bluetooth_island),
-                    summary = stringResource(
-                        R.string.ext_bluetooth_summary,
-                        if (bluetooth.value) enabledText else disabledText,
-                    ),
-                    endIcon = MiuixIcons.ChevronForward,
-                ) { onOpenDetail(SystemUiExtensionDetail.Bluetooth) }
-                SettingsAction(
-                    title = stringResource(R.string.heart_rate_island),
-                    summary = stringResource(
-                        R.string.ext_heart_rate_summary,
-                        if (heartRate.value) enabledText else disabledText,
-                    ),
-                    endIcon = MiuixIcons.ChevronForward,
-                ) { onOpenDetail(SystemUiExtensionDetail.HeartRate) }
-                SettingsAction(
-                    title = stringResource(R.string.charge_island),
-                    summary = stringResource(
-                        R.string.ext_charge_summary,
-                        if (charge.value) enabledText else disabledText,
-                    ),
-                    endIcon = MiuixIcons.ChevronForward,
-                ) { onOpenDetail(SystemUiExtensionDetail.Charge) }
-                SettingsAction(
-                    title = stringResource(R.string.face_unlock_island),
-                    summary = stringResource(
-                        R.string.ext_face_summary,
-                        if (faceUnlock.value) enabledText else disabledText,
-                    ),
-                    endIcon = MiuixIcons.ChevronForward,
-                ) { onOpenDetail(SystemUiExtensionDetail.FaceUnlock) }
-                SettingsAction(
-                    title = stringResource(R.string.music_island),
-                    summary = stringResource(
-                        R.string.ext_spectrum_summary,
-                        if (musicIslandSpectrum.value) enabledText else disabledText,
-                    ),
-                    endIcon = MiuixIcons.ChevronForward,
-                ) { onOpenDetail(SystemUiExtensionDetail.MusicIslandSpectrum) }
             }
         }
     }

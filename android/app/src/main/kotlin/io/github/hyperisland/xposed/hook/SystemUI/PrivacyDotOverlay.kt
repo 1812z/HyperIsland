@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import io.github.hyperisland.utils.PrivacyDotScope
 import io.github.hyperisland.utils.PrivacyIslandSide
 import java.lang.ref.WeakReference
 import java.util.Collections
@@ -33,6 +34,7 @@ internal object PrivacyDotOverlay {
 
     private var target: Appearance? = null
     private var frame: Frame? = null
+    private var scope = PrivacyDotScope.KEEP_ISLAND
     private var animator: ValueAnimator? = null
     private val colorEvaluator = ArgbEvaluator()
     private val dots = Collections.synchronizedMap(WeakHashMap<FrameLayout, WeakReference<PrivacyDotView>>())
@@ -42,6 +44,12 @@ internal object PrivacyDotOverlay {
         if (target == next) return
         target = next
         transitionToTarget()
+    }
+
+    fun setScope(next: PrivacyDotScope) {
+        if (scope == next) return
+        scope = next
+        updateDots()
     }
 
     private fun transitionToTarget() {
@@ -97,13 +105,17 @@ internal object PrivacyDotOverlay {
     private fun drawFrame(next: Frame?) {
         if (frame == next) return
         frame = next
+        updateDots()
+    }
+
+    private fun updateDots() {
         val snapshot = synchronized(dots) { dots.values.mapNotNull { it.get() } }
         snapshot.forEach { dot ->
             (dot.parent as? FrameLayout)?.let { parent -> apply(parent, dot, refreshSize = false) }
         }
     }
 
-    fun attach(area: FrameLayout, side: PrivacyIslandSide) {
+    fun attach(area: FrameLayout, side: PrivacyIslandSide, keepIsland: Boolean?) {
         val dot = synchronized(dots) {
             val existing = dots[area]?.get()
             if (existing != null && existing.parent === area) {
@@ -116,12 +128,15 @@ internal object PrivacyDotOverlay {
                 }
             }
         }
+        if (keepIsland != null) dot.keepIsland = keepIsland
         apply(area, dot)
     }
 
     private fun apply(area: FrameLayout, dot: PrivacyDotView, refreshSize: Boolean = true) {
         val current = frame
-        if (current == null || current.appearance.side != dot.side) {
+        if (current == null || current.appearance.side != dot.side ||
+            (scope == PrivacyDotScope.KEEP_ISLAND && !dot.keepIsland)
+        ) {
             dot.visibility = View.GONE
             return
         }
@@ -165,6 +180,7 @@ internal object PrivacyDotOverlay {
     }
 
     private class PrivacyDotView(context: android.content.Context, val side: PrivacyIslandSide) : View(context) {
+        var keepIsland = false
         private val circle = GradientDrawable().apply { shape = GradientDrawable.OVAL }
         private var dotColor: Int? = null
 

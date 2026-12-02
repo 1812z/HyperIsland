@@ -35,6 +35,7 @@ import android.view.View
 import android.widget.RemoteViews
 import io.github.hyperisland.R
 import io.github.hyperisland.utils.IslandBehaviorConfig
+import io.github.hyperisland.utils.KEEP_ISLAND_MASTER_KEY
 import io.github.hyperisland.utils.PrivacyIslandOptions
 import io.github.hyperisland.utils.PrivacyIslandSide
 import io.github.hyperisland.xposed.ConfigManager
@@ -61,7 +62,6 @@ object KeepIslandHook : BaseHook() {
 
     private const val TAG = "HyperIsland[KeepIsland]"
     private const val PREF_KEY = "pref_keep_island"
-    private const val PREF_KEY_MASTER = "pref_keep_island_master_enabled"
 
     private const val PREF_KEY_PREFIX = "pref_keep_island_"
     private const val PREF_KEY_CHARGING_FOLLOW_DEFAULT =
@@ -102,7 +102,6 @@ object KeepIslandHook : BaseHook() {
 
     private const val PREF_KEY_CUSTOM_ICON_PATH = "pref_keep_island_custom_icon_path"
 
-    private const val PREF_KEY_PRIVACY_HINT = "pref_keep_island_privacy_hint"
 
     private const val KEEP_ISLAND_NOTIF_ID = 0x4B494B49
 
@@ -138,6 +137,8 @@ object KeepIslandHook : BaseHook() {
     private var autoHideTrackingEnabled = false
 
     private var privacyWatcherStarted = false
+    @Volatile
+    private var privacyInstalled = false
     private var privacyEnabled = false
     private var privacyOptions = PrivacyIslandOptions()
     private var observedPrivacyAccess = PrivacyAccessSnapshot()
@@ -226,6 +227,7 @@ object KeepIslandHook : BaseHook() {
     override fun getTag() = TAG
 
     override fun onConfigChanged() {
+        if (!privacyInstalled) return
         mainHandler.removeCallbacks(privacySettingsRefresh)
         mainHandler.post(privacySettingsRefresh)
     }
@@ -236,7 +238,7 @@ object KeepIslandHook : BaseHook() {
             cachedPanelFocusContent = null
             carouselIndex = 0L
             lastCarouselAdvanceAt = System.currentTimeMillis()
-            refreshPrivacyOptions(refreshContent = false)
+            if (privacyInstalled) refreshPrivacyOptions(refreshContent = false)
             if (profileString(PREF_KEY_FOCUS_CONTENT_TYPE, FOCUS_CONTENT_NOTIFICATION) !=
                 FOCUS_CONTENT_CHARGING
             ) {
@@ -283,8 +285,8 @@ object KeepIslandHook : BaseHook() {
             if (current != null && !current.expanded) cancelPrivacyTakeover(restore = true)
         } else if (started && canTakeOverKeepIsland(context)) {
             showPrivacyTakeover(context)
-        } else if (current != null) {
-            renderPrivacyTakeover(context, current.expanded)
+        } else {
+            renderPrivacyTakeover(context, expanded = current?.expanded == true)
         }
     }
 
@@ -292,11 +294,13 @@ object KeepIslandHook : BaseHook() {
         PrivacyIslandOptions.decode(ConfigManager.getString(PrivacyIslandOptions.KEY))
 
     private fun refreshPrivacyOptions(refreshContent: Boolean) {
-        val enabled = ConfigManager.getBoolean(PREF_KEY_PRIVACY_HINT, false)
         val next = readPrivacyOptions()
+        val enabled = ConfigManager.getBoolean(PrivacyIslandOptions.ENABLED_KEY, false) &&
+                !next.needsKeepIsland(ConfigManager.getBoolean(KEEP_ISLAND_MASTER_KEY, true))
         if (next == privacyOptions && enabled == privacyEnabled) return
         privacyEnabled = enabled
         privacyOptions = next
+        PrivacyDotOverlay.setScope(next.dotScope)
         privacyAccess = observedPrivacyAccess.forPermissions(next.permissions)
         if (!enabled || privacyAccess.categories.isEmpty()) {
             cancelPrivacyTakeover(restore = refreshContent)
@@ -304,9 +308,7 @@ object KeepIslandHook : BaseHook() {
         }
         val context = appContext ?: return
         val current = privacyTakeover
-        if (current != null || canTakeOverKeepIsland(context)) {
-            renderPrivacyTakeover(context, expanded = current?.expanded == true, refreshContent = refreshContent)
-        }
+        renderPrivacyTakeover(context, expanded = current?.expanded == true, refreshContent = refreshContent)
     }
 
     /** 只有常驻岛真的在显示时才接管：被真实通知挤掉、横屏隐藏、息屏都直接跳过。 */
@@ -457,6 +459,8 @@ object KeepIslandHook : BaseHook() {
 
     override fun onInit(module: XposedModule, param: PackageLoadedParam) {
         cachedModule = module
+        privacyInstalled = ConfigManager.getBoolean(PrivacyIslandOptions.ENABLED_KEY, false)
+        if (privacyInstalled) PrivacyDotAnchorHook.init(module, param)
         log(module) { "onInit pkg=${param.packageName}" }
         registerIslandVisibilityListener()
         hookApplicationOnCreate(module, param)
@@ -694,7 +698,7 @@ object KeepIslandHook : BaseHook() {
         closeHandoff = null
     }
 
-    private fun isKeepIslandKey(key: String): Boolean {
+    internal fun isKeepIslandKey(key: String): Boolean {
         val parts = key.split('|', limit = 4)
         return parts.getOrNull(1) == "com.android.systemui" &&
                 parts.getOrNull(2)?.toIntOrNull() == KEEP_ISLAND_NOTIF_ID
@@ -717,7 +721,7 @@ object KeepIslandHook : BaseHook() {
                     registerSceneStateReceiver(app.applicationContext)
                     registerSettingsRefreshReceiver(app.applicationContext)
                     registerStatusBarTintListener()
-                    startPrivacyWatcher(app.applicationContext)
+                    if (privacyInstalled) startPrivacyWatcher(app.applicationContext)
                     mainHandler.post { evaluateKeepIsland() }
                     mainHandler.postDelayed({ evaluateKeepIsland() }, 3000)
                 }
@@ -813,7 +817,7 @@ object KeepIslandHook : BaseHook() {
     }
 
     private fun shouldPostKeepNotification(): Boolean =
-        ConfigManager.getBoolean(PREF_KEY_MASTER, true) &&
+        ConfigManager.getBoolean(KEEP_ISLAND_MASTER_KEY, true) &&
                 (profileBoolean(PREF_KEY, false) ||
                         profileBoolean(PREF_KEY_SHOW_NOTIFICATION, false))
 
@@ -1962,7 +1966,13 @@ object KeepIslandHook : BaseHook() {
             autoHideTrackingEnabled = false
             lastContentUpdateSignature = null
             cachedPanelFocusContent = null
-            cancelPrivacyTakeover(restore = false)
+            if (privacyInstalled) {
+                if (privacyEnabled && privacyAccess.categories.isNotEmpty()) {
+                    renderPrivacyTakeover(context, expanded = false, refreshContent = false)
+                } else {
+                    cancelPrivacyTakeover(restore = false)
+                }
+            }
             cancelPeriodicDataUpdate()
             cachedModule?.let { log(it) { "keep island cancelled" } }
         } catch (e: Exception) {

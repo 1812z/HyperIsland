@@ -141,11 +141,12 @@ internal enum class HookExtensionDetail {
     HomeAssistant,
 }
 
-internal enum class SystemUiExtensionDetail {
+internal enum class ExtensionSettingsDetail {
     Bluetooth,
     HeartRate,
     Charge,
     FaceUnlock,
     LockscreenNegativePage,
     MusicIslandSpectrum,
+    PrivacyIsland,
 }

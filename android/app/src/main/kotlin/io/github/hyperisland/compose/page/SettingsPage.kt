@@ -39,6 +39,7 @@ internal enum class SettingsDetail {
     BackupRestore,
     FilterRules,
     KeepIsland,
+    MoreIslands,
     HookExtension,
     Onboarding,
     Preset,
@@ -101,8 +102,11 @@ internal fun SettingsPage(
             }
         }
         item {
-            SectionTitle(stringResource(R.string.hook_extension))
+            SectionTitle(stringResource(R.string.settings_extensions))
             AppCard(modifier = Modifier.fillMaxWidth()) {
+                SettingsActionWithArrow(stringResource(R.string.more_islands), MiuixIcons.Pin) {
+                    onOpenDetail(SettingsDetail.MoreIslands)
+                }
                 SettingsActionWithArrow(stringResource(R.string.hook_extension), MiuixIcons.GridView) {
                     onOpenDetail(SettingsDetail.HookExtension)
                 }

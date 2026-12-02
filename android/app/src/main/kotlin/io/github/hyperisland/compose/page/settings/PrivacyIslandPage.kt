@@ -18,15 +18,24 @@ import io.github.hyperisland.compose.component.AppActionButton
 import io.github.hyperisland.compose.component.AppActionTextButton
 import io.github.hyperisland.compose.component.AppCard
 import io.github.hyperisland.compose.component.AppDialog
-import io.github.hyperisland.compose.component.DetailPage
 import io.github.hyperisland.compose.component.PreferenceDropdown
+import io.github.hyperisland.compose.component.PreferenceSwitch
+import io.github.hyperisland.compose.component.SectionTitle
 import io.github.hyperisland.compose.component.SettingsItemMargin
 import io.github.hyperisland.compose.data.FlutterPrefsRepository
+import io.github.hyperisland.compose.data.rememberBooleanPreference
+import io.github.hyperisland.compose.page.settings.extensions.HookExtensionScaffold
+import io.github.hyperisland.compose.page.settings.extensions.PKG_SYSTEM_UI
+import io.github.hyperisland.compose.page.settings.extensions.RESTART_SCOPE_ISLAND
+import io.github.hyperisland.compose.page.settings.extensions.rememberHookScopeActions
 import io.github.hyperisland.compose.service.KeepIslandService
+import io.github.hyperisland.utils.KEEP_ISLAND_MASTER_KEY
+import io.github.hyperisland.utils.PrivacyDotScope
 import io.github.hyperisland.utils.PrivacyIslandOptions
 import io.github.hyperisland.utils.PrivacyIslandSide
 import io.github.hyperisland.utils.PrivacyPermission
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxLocation
@@ -39,6 +48,11 @@ internal fun PrivacyIslandPage(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val actions = rememberHookScopeActions()
+    val scopeFailed = stringResource(R.string.ext_scope_failed)
+    val restartRequired = stringResource(R.string.restart_scope_app)
+    val enabled = rememberBooleanPreference(prefs, PrivacyIslandOptions.ENABLED_KEY, false)
+    val keepIslandEnabled = rememberBooleanPreference(prefs, KEEP_ISLAND_MASTER_KEY, true)
     var options by remember(prefs) { mutableStateOf(prefs.privacyIslandOptions()) }
     var permissionDraft by remember { mutableStateOf<Set<PrivacyPermission>?>(null) }
 
@@ -49,8 +63,31 @@ internal fun PrivacyIslandPage(
         KeepIslandService.refresh(context)
     }
 
-    DetailPage(title = stringResource(R.string.privacy_island_customization), onBack = onBack) {
+    HookExtensionScaffold(
+        title = stringResource(R.string.keep_island_privacy_hint),
+        onBack = onBack,
+        snackbarHost = { SnackbarHost(actions.snackbar) },
+        restartPackages = RESTART_SCOPE_ISLAND,
+    ) {
         item {
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                PreferenceSwitch(
+                    title = stringResource(R.string.keep_island_privacy_hint),
+                    summary = null,
+                    icon = null,
+                    checked = enabled.value,
+                ) { value ->
+                    if (actions.request(value, listOf(PKG_SYSTEM_UI), scopeFailed)) {
+                        enabled.value = value
+                        prefs.putBoolean(PrivacyIslandOptions.ENABLED_KEY, value)
+                        actions.show(restartRequired)
+                    }
+                }
+            }
+        }
+        if (!enabled.value) return@HookExtensionScaffold
+        item {
+            SectionTitle(stringResource(R.string.privacy_island_customization))
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 SidePreference(
                     title = stringResource(R.string.privacy_island_icon),
@@ -72,6 +109,15 @@ internal fun PrivacyIslandPage(
                     choices = listOf(PrivacyIslandSide.LEFT, PrivacyIslandSide.RIGHT),
                     selected = options.dotSide,
                 ) { side -> update(options.copy(dotSide = side)) }
+                PreferenceDropdown(
+                    title = stringResource(R.string.privacy_island_dot_scope),
+                    summary = if (options.needsKeepIsland(keepIslandEnabled.value)) {
+                        stringResource(R.string.privacy_island_keep_required)
+                    } else null,
+                    icon = null,
+                    items = PrivacyDotScope.entries.map { stringResource(it.labelRes) },
+                    selectedIndex = options.dotScope.ordinal,
+                ) { index -> update(options.copy(dotScope = PrivacyDotScope.entries[index])) }
                 ArrowPreference(
                     title = stringResource(R.string.privacy_island_permission_types),
                     insideMargin = SettingsItemMargin,
@@ -93,7 +139,7 @@ internal fun PrivacyIslandPage(
         }
     }
 
-    val draft = permissionDraft
+    val draft = permissionDraft.takeIf { enabled.value }
     AppDialog(
         show = draft != null,
         title = stringResource(R.string.privacy_island_permission_types),

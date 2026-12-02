@@ -58,7 +58,6 @@ import io.github.hyperisland.compose.component.PreferenceDropdown
 import io.github.hyperisland.compose.component.PreferenceSwitch
 import io.github.hyperisland.compose.component.SectionTitle
 import io.github.hyperisland.compose.component.SettingsAction
-import io.github.hyperisland.compose.component.SettingsActionWithArrow
 import io.github.hyperisland.compose.component.SettingsItemMargin
 import io.github.hyperisland.compose.component.keepisland.KeepIslandContentListDialog
 import io.github.hyperisland.compose.component.keepisland.KeepIslandIntervalDialog
@@ -98,7 +97,6 @@ import java.io.File
 internal fun KeepIslandPage(
     prefs: FlutterPrefsRepository,
     onBack: () -> Unit,
-    onOpenPrivacyIsland: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -220,20 +218,6 @@ internal fun KeepIslandPage(
                     checked = settings.autoHide,
                     enabled = settings.masterEnabled,
                 ) { update(settings.copy(autoHide = it)) }
-                PreferenceSwitch(
-                    title = stringResource(R.string.keep_island_privacy_hint),
-                    summary = null,
-                    icon = null,
-                    checked = settings.privacyHint,
-                    enabled = settings.masterEnabled,
-                ) { update(settings.copy(privacyHint = it)) }
-                AnimatedVisibility(visible = settings.privacyHint) {
-                    SettingsActionWithArrow(
-                        title = stringResource(R.string.privacy_island_customization),
-                        enabled = settings.masterEnabled,
-                        onClick = onOpenPrivacyIsland,
-                    )
-                }
                 AnimatedVisibility(
                     visible = settings.autoHide,
                     enter = expandVertically(tween(LAYER_ENTER_DURATION, easing = FastOutSlowInEasing)) +

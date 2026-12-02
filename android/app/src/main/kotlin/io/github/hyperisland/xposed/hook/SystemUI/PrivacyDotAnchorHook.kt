@@ -2,9 +2,12 @@ package io.github.hyperisland.xposed.hook
 
 import io.github.hyperisland.xposed.diagnostics.profiledHook
 
+import android.os.Bundle
+import android.service.notification.StatusBarNotification
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import io.github.hyperisland.utils.PrivacyIslandOptions
 import io.github.hyperisland.utils.PrivacyIslandSide
 import io.github.hyperisland.xposed.ConfigManager
 import io.github.hyperisland.xposed.utils.HookUtils
@@ -27,10 +30,10 @@ import java.util.WeakHashMap
 object PrivacyDotAnchorHook : BaseHook() {
 
     private const val TAG = "HyperIsland[PrivacyDot]"
-    private const val PREF_KEY_PRIVACY_HINT = "pref_keep_island_privacy_hint"
 
     /** 与大岛所有模块 Holder 保持一致（同 IslandTextAlignHook）。 */
     private val HOLDER_CLASSES = arrayOf(
+        "miui.systemui.dynamicisland.module.BaseIslandModuleViewHolder",
         "miui.systemui.dynamicisland.module.IslandIconViewHolder",
         "miui.systemui.dynamicisland.module.IslandImageTextViewHolder",
         "miui.systemui.dynamicisland.module.IslandImageTextView2Holder",
@@ -49,10 +52,6 @@ object PrivacyDotAnchorHook : BaseHook() {
     private val hookedClasses = Collections.synchronizedSet(
         Collections.newSetFromMap(WeakHashMap<Class<*>, Boolean>())
     )
-    private val viewMethods = Collections.synchronizedMap(
-        WeakHashMap<Class<*>, Method>()
-    )
-
     override fun getTag() = TAG
 
     override fun onInit(module: XposedModule, param: PackageLoadedParam) {
@@ -79,6 +78,7 @@ object PrivacyDotAnchorHook : BaseHook() {
     }
 
     private fun hookMethods(module: XposedModule, clazz: Class<*>) {
+        val getView = clazz.getMethod("getView")
         clazz.declaredMethods
             .filter { method ->
                 when (method.name) {
@@ -89,21 +89,28 @@ object PrivacyDotAnchorHook : BaseHook() {
                 }
             }
             .forEach { method ->
+                val dataClass = method.parameterTypes.getOrNull(1)
+                val getKey = dataClass?.let { runCatching { it.getMethod("getKey") }.getOrNull() }
+                val getExtras = dataClass?.let { runCatching { it.getMethod("getExtras") }.getOrNull() }
                 method.isAccessible = true
                 module.profiledHook("PrivacyDotAnchorHook", method).intercept { chain ->
                     val result = chain.proceed()
-                    runCatching { attachToIslandAreas(chain.thisObject) }
-                        .onFailure { logWarn(module, "privacy dot attach failed: ${it.message}") }
+                    if (ConfigManager.getBoolean(PrivacyIslandOptions.ENABLED_KEY, false)) {
+                        runCatching {
+                            val root = getView.invoke(chain.thisObject) as? View
+                            val keepIsland = chain.args.getOrNull(1)?.let { data ->
+                                isKeepIslandData(data, getKey, getExtras)
+                            }
+                            attachToIslandAreas(root, keepIsland)
+                        }.onFailure { logWarn(module, "privacy dot attach failed: ${it.message}") }
+                    }
                     result
                 }
             }
     }
 
-    private fun attachToIslandAreas(holder: Any?) {
-        if (holder == null) return
-        if (!ConfigManager.getBoolean(PREF_KEY_PRIVACY_HINT, false)) return
-        val root = holderView(holder) ?: return
-        val area = root.parent as? FrameLayout ?: return
+    private fun attachToIslandAreas(root: View?, keepIsland: Boolean?) {
+        val area = root?.parent as? FrameLayout ?: return
         val container = area.parent as? LinearLayout ?: return
         if (container.childCount != 3) return
         val cutout = container.getChildAt(1)
@@ -111,17 +118,16 @@ object PrivacyDotAnchorHook : BaseHook() {
         val left = container.getChildAt(0) as? FrameLayout ?: return
         val right = container.getChildAt(2) as? FrameLayout ?: return
         if (area !== left && area !== right) return
-        PrivacyDotOverlay.attach(left, PrivacyIslandSide.LEFT)
-        PrivacyDotOverlay.attach(right, PrivacyIslandSide.RIGHT)
+        PrivacyDotOverlay.attach(left, PrivacyIslandSide.LEFT, keepIsland)
+        PrivacyDotOverlay.attach(right, PrivacyIslandSide.RIGHT, keepIsland)
     }
 
-    private fun holderView(holder: Any): View? = runCatching {
-        val type = holder.javaClass
-        val method = synchronized(viewMethods) {
-            viewMethods[type] ?: runCatching { type.getMethod("getView") }.getOrNull().also {
-                if (it != null) viewMethods[type] = it
-            }
-        } ?: return null
-        method.invoke(holder) as? View
-    }.getOrNull()
+    private fun isKeepIslandData(data: Any, getKey: Method?, getExtras: Method?): Boolean {
+        val key = runCatching { getKey?.invoke(data) as? String }.getOrNull()
+        if (key != null && '|' in key) return KeepIslandHook.isKeepIslandKey(key)
+        val sbn = runCatching {
+            (getExtras?.invoke(data) as? Bundle)?.getParcelable("miui.sbn", StatusBarNotification::class.java)
+        }.getOrNull()
+        return sbn != null && KeepIslandHook.isKeepIslandKey(sbn.key)
+    }
 }

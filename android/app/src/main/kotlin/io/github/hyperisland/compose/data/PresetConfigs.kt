@@ -309,12 +309,8 @@ internal object PresetStore {
 
             // 普通叶子：按分类范围整体替换。缺失的预设键保持删除状态，读取时使用默认值。
             findConfigSection(id)?.let { section ->
-                section.allExactKeys.forEach { key -> editor.remove(storageKey(key)) }
-                section.allKeyPrefixes.forEach { prefix ->
-                    logicalEntries(prefs).keys
-                        .filter { it.startsWith(prefix) }
-                        .forEach { key -> editor.remove(storageKey(key)) }
-                }
+                (section.allExactKeys + logicalEntries(prefs).keys.filter(section::matches)).distinct()
+                    .forEach { key -> editor.remove(storageKey(key)) }
             }
             values.keys().forEach { key ->
                 when (val value = values.opt(key)) {

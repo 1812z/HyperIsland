@@ -84,6 +84,7 @@ import io.github.hyperisland.compose.page.settings.DebugToolsPage
 import io.github.hyperisland.compose.page.settings.FilterRulesPage
 import io.github.hyperisland.compose.page.settings.IslandOtherPage
 import io.github.hyperisland.compose.page.settings.KeepIslandPage
+import io.github.hyperisland.compose.page.settings.extensions.MoreIslandsPage
 import io.github.hyperisland.compose.page.settings.PrivacyIslandPage
 import io.github.hyperisland.compose.page.settings.MiscPage
 import io.github.hyperisland.compose.page.settings.PresetConfigPage
@@ -105,7 +106,7 @@ import io.github.hyperisland.compose.page.settings.extensions.ScreenshotHookPage
 import io.github.hyperisland.compose.page.settings.extensions.SecurityCenterHookPage
 import io.github.hyperisland.compose.page.settings.extensions.SystemSettingsHookPage
 import io.github.hyperisland.compose.page.settings.extensions.SystemUiHookPage
-import io.github.hyperisland.compose.page.settings.extensions.SystemUiExtensionDetail
+import io.github.hyperisland.compose.page.settings.extensions.ExtensionSettingsDetail
 import io.github.hyperisland.compose.page.settings.extensions.XmsfHookPage
 import io.github.hyperisland.compose.service.UpdateService
 import io.github.hyperisland.compose.service.AppNotice
@@ -189,16 +190,16 @@ internal fun HyperIslandApp(
     var sceneBrightnessShown by remember { mutableStateOf(false) }
     var themeSubpage by remember { mutableStateOf(ThemeSubpage.Wallpaper) }
     var themeSubpageShown by remember { mutableStateOf(false) }
-    var privacyIslandShown by remember { mutableStateOf(false) }
     var extensionDetail by remember { mutableStateOf<HookExtensionDetail?>(null) }
-    var extensionSubDetail by remember { mutableStateOf<SystemUiExtensionDetail?>(null) }
+    var extensionSubDetail by remember { mutableStateOf<ExtensionSettingsDetail?>(null) }
     // Keep the last route composed until AnimatedVisibility finishes its exit transition.
-    var renderedExtensionSubDetail by remember { mutableStateOf<SystemUiExtensionDetail?>(null) }
+    var renderedExtensionSubDetail by remember { mutableStateOf<ExtensionSettingsDetail?>(null) }
+    val moreIslandDetailShown = visibleDetail == SettingsDetail.MoreIslands && extensionSubDetail != null
     val nestedDetailShown = mediaShown || materialShown || sceneBrightnessShown || themeSubpageShown ||
-        privacyIslandShown ||
+        moreIslandDetailShown ||
         visibleChannelEditor != null || (visibleChannelApp != null && batchChannelTarget != null) ||
         extensionDetail != null
-    val extensionSubDetailShown = extensionSubDetail != null
+    val extensionSubDetailShown = extensionSubDetail != null && !moreIslandDetailShown
     val detailNavigationState = rememberPredictiveNavigationLayerState()
     val nestedNavigationState = rememberPredictiveNavigationLayerState()
     val extensionNavigationState = rememberPredictiveNavigationLayerState()
@@ -206,6 +207,11 @@ internal fun HyperIslandApp(
     var bottomBarHeightPx by remember { mutableIntStateOf(0) }
     var bottomBarComposed by remember { mutableStateOf(true) }
     val density = LocalDensity.current
+
+    fun openExtensionSettings(detail: ExtensionSettingsDetail) {
+        renderedExtensionSubDetail = detail
+        extensionSubDetail = detail
+    }
 
     fun openSettingsDetail(detail: SettingsDetail) {
         batchChannelTarget = null
@@ -217,7 +223,6 @@ internal fun HyperIslandApp(
         materialShown = false
         sceneBrightnessShown = false
         themeSubpageShown = false
-        privacyIslandShown = false
         extensionDetail = null
         extensionSubDetail = null
         visibleDetail = detail
@@ -346,9 +351,9 @@ internal fun HyperIslandApp(
     }
 
     fun closeDetail() {
+        extensionSubDetail = null
         detailShown = false
         themeSubpageShown = false
-        privacyIslandShown = false
         batchChannelTarget = null
         batchToastPackages = null
     }
@@ -397,7 +402,6 @@ internal fun HyperIslandApp(
             materialShown = false
             sceneBrightnessShown = false
             themeSubpageShown = false
-            privacyIslandShown = false
             visibleChannelEditor = null
             if (visibleChannelApp != null) batchChannelTarget = null
             extensionDetail = null
@@ -674,10 +678,11 @@ internal fun HyperIslandApp(
                                     onBack = ::closeDetail,
                                 )
                                 SettingsDetail.FilterRules -> FilterRulesPage(prefs, ::closeDetail)
-                                SettingsDetail.KeepIsland -> KeepIslandPage(
+                                SettingsDetail.KeepIsland -> KeepIslandPage(prefs, ::closeDetail)
+                                SettingsDetail.MoreIslands -> MoreIslandsPage(
                                     prefs = prefs,
+                                    onOpenDetail = ::openExtensionSettings,
                                     onBack = ::closeDetail,
-                                    onOpenPrivacyIsland = { privacyIslandShown = true },
                                 )
                                 SettingsDetail.HookExtension -> HookExtensionPage(
                                     prefs = prefs,
@@ -719,10 +724,7 @@ internal fun HyperIslandApp(
                             when (extensionDetail) {
                                 HookExtensionDetail.SystemUi -> SystemUiHookPage(
                                     prefs = prefs,
-                                    onOpenDetail = {
-                                        renderedExtensionSubDetail = it
-                                        extensionSubDetail = it
-                                    },
+                                    onOpenDetail = ::openExtensionSettings,
                                     onBack = {
                                         extensionSubDetail = null
                                         extensionDetail = null
@@ -769,8 +771,12 @@ internal fun HyperIslandApp(
                                         prefs = prefs,
                                         onBack = { visibleChannelEditor = null },
                                     )
-                                } else if (visibleDetail == SettingsDetail.KeepIsland) {
-                                    PrivacyIslandPage(prefs, onBack = { privacyIslandShown = false })
+                                } else if (visibleDetail == SettingsDetail.MoreIslands) {
+                                    ExtensionSubDetailPage(
+                                        detail = renderedExtensionSubDetail,
+                                        prefs = prefs,
+                                        onBack = { extensionSubDetail = null },
+                                    )
                                 } else if (visibleDetail == SettingsDetail.Theme) {
                                     when (themeSubpage) {
                                         ThemeSubpage.BlurEffects -> BlurEffectSettingsPage(
@@ -866,17 +872,18 @@ internal fun HyperIslandApp(
 
 @Composable
 private fun ExtensionSubDetailPage(
-    detail: SystemUiExtensionDetail?,
+    detail: ExtensionSettingsDetail?,
     prefs: FlutterPrefsRepository,
     onBack: () -> Unit,
 ) {
     when (detail) {
-        SystemUiExtensionDetail.Bluetooth -> BluetoothIslandPage(prefs, onBack)
-        SystemUiExtensionDetail.HeartRate -> HeartRateIslandPage(prefs, onBack)
-        SystemUiExtensionDetail.Charge -> ChargeIslandPage(prefs, onBack)
-        SystemUiExtensionDetail.FaceUnlock -> FaceUnlockIslandPage(prefs, onBack)
-        SystemUiExtensionDetail.LockscreenNegativePage -> LockscreenNegativePage(prefs, onBack)
-        SystemUiExtensionDetail.MusicIslandSpectrum -> MusicIslandSpectrumPage(prefs, onBack)
+        ExtensionSettingsDetail.Bluetooth -> BluetoothIslandPage(prefs, onBack)
+        ExtensionSettingsDetail.HeartRate -> HeartRateIslandPage(prefs, onBack)
+        ExtensionSettingsDetail.Charge -> ChargeIslandPage(prefs, onBack)
+        ExtensionSettingsDetail.FaceUnlock -> FaceUnlockIslandPage(prefs, onBack)
+        ExtensionSettingsDetail.LockscreenNegativePage -> LockscreenNegativePage(prefs, onBack)
+        ExtensionSettingsDetail.MusicIslandSpectrum -> MusicIslandSpectrumPage(prefs, onBack)
+        ExtensionSettingsDetail.PrivacyIsland -> PrivacyIslandPage(prefs, onBack)
         null -> Unit
     }
 }
