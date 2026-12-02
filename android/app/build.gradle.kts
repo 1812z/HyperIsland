@@ -129,7 +129,7 @@ kotlin {
 }
 
 dependencies {
-    testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.junit)
     testImplementation(libs.libxposed.api)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigationevent)
@@ -137,7 +137,7 @@ dependencies {
     implementation(libs.bundles.miuix)
     implementation(libs.iconics.core)
     // 需要 @aar 后缀强制按 AAR 解析，版本目录不支持该后缀，故只复用版本号
-    implementation("com.mikepenz:community-material-typeface:${libs.versions.communityMaterialTypeface.get()}@aar")
+    implementation(libs.community.material.typeface)
     implementation(libs.androidx.graphics.shapes)
     implementation(libs.hyperisland.kit)
     implementation(libs.aptabase.kotlin)

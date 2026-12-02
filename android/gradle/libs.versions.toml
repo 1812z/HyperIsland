@@ -1,7 +1,8 @@
 [versions]
 # 注意：foojay-resolver-convention 只能声明在 settings.gradle.kts 的 plugins 块
 # （该脚本编译时 catalog 尚未建立），其版本不在本文件中管理。
-agp = "9.5.1"
+agp = "9.5.3"
+junit = "4.13.2"
 kotlin = "2.4.21"
 
 # AndroidX / Jetpack
@@ -30,6 +31,7 @@ androidx-graphics-shapes = { module = "androidx.graphics:graphics-shapes", versi
 
 jetbrains-compose-foundation = { module = "org.jetbrains.compose.foundation:foundation-android", version.ref = "composeFoundation" }
 
+junit = { module = "junit:junit", version.ref = "junit" }
 miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui-android", version.ref = "miuix" }
 miuix-preference = { module = "top.yukonga.miuix.kmp:miuix-preference-android", version.ref = "miuix" }
 miuix-icons = { module = "top.yukonga.miuix.kmp:miuix-icons-android", version.ref = "miuix" }
