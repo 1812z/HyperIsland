@@ -7,12 +7,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -25,7 +19,6 @@ import io.github.hyperisland.xposed.utils.moduleContext
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 import java.util.concurrent.ConcurrentHashMap
-import androidx.core.graphics.createBitmap
 
 object BluetoothIslandHook : BaseHook() {
 
@@ -111,8 +104,8 @@ object BluetoothIslandHook : BaseHook() {
                 val deviceName = resolveDeviceName(intent)
                 val key = deviceKey(intent, deviceName)
                 // 白名单检查
-                val btAddr = getBluetoothDevice(intent)?.address
-                if (!isDeviceAllowedByWhitelist(btAddr)) return
+                val device = getBluetoothDevice(intent)
+                if (!isDeviceAllowedByWhitelist(device?.address)) return
                 if (!isEventEnabled(EVENT_UPDATE)) {
                     moduleRef?.let {
                         log(it) { "skip bluetooth battery island: update event disabled key=$key" }
@@ -134,7 +127,7 @@ object BluetoothIslandHook : BaseHook() {
                         context = context,
                         connected = true,
                         battery = battery,
-                        deviceName = deviceName,
+                        deviceIcon = BluetoothIslandIcon.forDevice(device, deviceName),
                         rightTextOverride = null,
                         clearBeforePost = false,
                         timeoutSecs = displayDurationSecs,
@@ -152,7 +145,8 @@ object BluetoothIslandHook : BaseHook() {
                 else -> return
             }
             // 白名单检查：开启时仅对白名单中的设备生效
-            val deviceAddress = getBluetoothDevice(intent)?.address
+            val device = getBluetoothDevice(intent)
+            val deviceAddress = device?.address
             if (!isDeviceAllowedByWhitelist(deviceAddress)) {
                 moduleRef?.let {
                     log(it) { "skip bluetooth island: device not in whitelist address=$deviceAddress" }
@@ -186,12 +180,13 @@ object BluetoothIslandHook : BaseHook() {
                 }
                 return
             }
+            val deviceIcon = BluetoothIslandIcon.forDevice(device, deviceName)
             if (showDeviceName && connected) {
                 postBluetoothIsland(
                     context = context,
                     connected = connected,
                     battery = battery,
-                    deviceName = deviceName,
+                    deviceIcon = deviceIcon,
                     rightTextOverride = deviceName,
                     clearBeforePost = true,
                     timeoutSecs = displayDurationSecs,
@@ -202,6 +197,7 @@ object BluetoothIslandHook : BaseHook() {
                     connected,
                     battery,
                     deviceName,
+                    deviceIcon,
                     displayDurationSecs,
                 )
             } else {
@@ -213,7 +209,7 @@ object BluetoothIslandHook : BaseHook() {
                     context = context,
                     connected = connected,
                     battery = battery,
-                    deviceName = deviceName,
+                    deviceIcon = deviceIcon,
                     rightTextOverride = if (connected) null else deviceName,
                     clearBeforePost = true,
                     timeoutSecs = displayDurationSecs,
@@ -315,6 +311,7 @@ object BluetoothIslandHook : BaseHook() {
         connected: Boolean,
         battery: Int,
         deviceName: String,
+        deviceIcon: BluetoothIslandIcon,
         displayDurationSecs: Int,
     ) {
         pendingNameRefreshes.remove(key)?.let { mainHandler.removeCallbacks(it) }
@@ -329,7 +326,7 @@ object BluetoothIslandHook : BaseHook() {
                 context = context,
                 connected = connected,
                 battery = refreshBattery,
-                deviceName = deviceName,
+                deviceIcon = deviceIcon,
                 rightTextOverride = null,
                 clearBeforePost = false,
                 timeoutSecs = displayDurationSecs,
@@ -363,7 +360,7 @@ object BluetoothIslandHook : BaseHook() {
         context: Context,
         connected: Boolean,
         battery: Int,
-        deviceName: String,
+        deviceIcon: BluetoothIslandIcon,
         rightTextOverride: String?,
         clearBeforePost: Boolean,
         timeoutSecs: Int,
@@ -381,7 +378,7 @@ object BluetoothIslandHook : BaseHook() {
             IslandRequest(
                 title = title,
                 content = content,
-                icon = createBluetoothIcon(),
+                icon = deviceIcon.icon,
                 notifId = NOTIF_ID,
                 timeoutSecs = timeoutSecs,
                 firstFloat = false,
@@ -400,48 +397,4 @@ object BluetoothIslandHook : BaseHook() {
         )
     }
 
-    private fun createBluetoothIcon(): Icon {
-        return Icon.createWithBitmap(createBluetoothBitmap())
-    }
-
-    private fun createBluetoothBitmap(): Bitmap {
-        val size = 96
-        val bitmap = createBitmap(size, size)
-        val canvas = Canvas(bitmap)
-        val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.FILL
-        }
-
-        // Material Bluetooth glyph scaled from the 24dp system icon path.
-        val path = Path().apply {
-            moveTo(70.84f, 30.84f)
-            lineTo(48f, 8f)
-            lineTo(44f, 8f)
-            lineTo(44f, 38.36f)
-            lineTo(25.64f, 20f)
-            lineTo(20f, 25.64f)
-            lineTo(42.36f, 48f)
-            lineTo(20f, 70.36f)
-            lineTo(25.64f, 76f)
-            lineTo(44f, 57.64f)
-            lineTo(44f, 88f)
-            lineTo(48f, 88f)
-            lineTo(70.84f, 65.16f)
-            lineTo(53.68f, 48f)
-            close()
-
-            moveTo(52f, 23.32f)
-            lineTo(59.52f, 30.84f)
-            lineTo(52f, 38.36f)
-            close()
-
-            moveTo(59.52f, 65.16f)
-            lineTo(52f, 72.68f)
-            lineTo(52f, 57.64f)
-            close()
-        }
-        canvas.drawPath(path, iconPaint)
-        return bitmap
-    }
 }

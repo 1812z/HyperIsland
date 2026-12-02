@@ -360,7 +360,7 @@
     <string name="ext_unlock_all_focus_summary">Разрешить всем приложениям отправлять фокус-уведомления без системного разрешения</string>
     <string name="state_enabled">Включено</string>
     <string name="state_disabled">Отключено</string>
-    <string name="ext_bluetooth_summary">%1$s · Отслеживать подключения и отключения Bluetooth-устройств, затем передавать Остров через Системный UI</string>
+    <string name="ext_bluetooth_summary">%1$s · Показывать изменения состояния подключения Bluetooth-устройств в острове</string>
     <string name="ext_heart_rate_summary">%1$s · Считывать стандартную трансляцию пульса по Bluetooth и показывать пульс в острове в реальном времени</string>
     <string name="ext_charge_summary">%1$s · Заменять показатель мощности или заряда в острове зарядки</string>
     <string name="ext_face_summary">%1$s · Добавляет остров разблокировки на экран блокировки</string>

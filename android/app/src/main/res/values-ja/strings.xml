@@ -360,7 +360,7 @@
     <string name="ext_unlock_all_focus_summary">システム認証がない場合でもすべてのアプリでフォーカス通知を送信可能にします</string>
     <string name="state_enabled">有効</string>
     <string name="state_disabled">無効</string>
-    <string name="ext_bluetooth_summary">%1$s · Bluetooth デバイスの接続と切断を監視し、System UI から Island を転送します</string>
+    <string name="ext_bluetooth_summary">%1$s · Bluetooth デバイスの接続状態の変化をアイランドに表示します</string>
     <string name="ext_heart_rate_summary">%1$s · 標準の Bluetooth 心拍数ブロードキャストを読み取り、心拍数をアイランドにリアルタイム表示します</string>
     <string name="ext_charge_summary">%1$s · Charging Island の電力または電池表示部分を置き換えます</string>
     <string name="ext_face_summary">%1$s · ロック画面にロック解除状態のアイランドを追加します</string>

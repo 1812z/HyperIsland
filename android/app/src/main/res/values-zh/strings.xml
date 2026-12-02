@@ -386,7 +386,7 @@
     <string name="ext_unlock_all_focus_summary">允许所有应用发送焦点通知，无需系统授权</string>
     <string name="state_enabled">已启用</string>
     <string name="state_disabled">未启用</string>
-    <string name="ext_bluetooth_summary">%1$s · 监听蓝牙设备连接和断开，由 SystemUI 代发超级岛</string>
+    <string name="ext_bluetooth_summary">%1$s · 蓝牙设备连接状态变换上岛</string>
     <string name="ext_heart_rate_summary">%1$s · 读取标准蓝牙心率广播，并在超级岛实时显示心率</string>
     <string name="ext_charge_summary">%1$s · 替换充电超级岛中的功率或电量片段</string>
     <string name="ext_face_summary">%1$s · 为锁屏界面新增解锁状态超级岛</string>

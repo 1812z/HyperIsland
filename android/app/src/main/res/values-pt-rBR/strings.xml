@@ -299,7 +299,7 @@
     <string name="ext_heart_rate_no_broadcast_devices">Nenhum dispositivo com transmissão de frequência cardíaca foi encontrado. Ative a transmissão no wearable e tente novamente.</string>
     <string name="ext_heart_rate_scan_failed">Falha ao procurar dispositivos de transmissão de frequência cardíaca</string>
     <string name="ext_heart_rate_connecting">Dispositivo salvo. Conectando…</string>
-    <string name="ext_bluetooth_summary">%1$s · Monitora conexões e desconexões de dispositivos Bluetooth e exibe a Ilha pelo System UI</string>
+    <string name="ext_bluetooth_summary">%1$s · Mostra na Ilha as mudanças no estado da conexão de dispositivos Bluetooth</string>
     <string name="ext_heart_rate_summary">%1$s · Lê a transmissão padrão de frequência cardíaca por Bluetooth e mostra os batimentos na Ilha em tempo real</string>
     <string name="ext_charge_enable">Ativar Hook da Ilha de Carregamento</string>
     <string name="ext_charge_enable_summary">Reinicie o System UI após alternar para aplicar as mudanças</string>

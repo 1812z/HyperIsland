@@ -380,7 +380,7 @@
     <string name="ext_unlock_all_focus_summary">Allow all apps to send focus notifications without system authorization</string>
     <string name="state_enabled">Enabled</string>
     <string name="state_disabled">Disabled</string>
-    <string name="ext_bluetooth_summary">%1$s · Listen for Bluetooth device connections and disconnections, then forward the island through System UI</string>
+    <string name="ext_bluetooth_summary">%1$s · Show Bluetooth device connection changes in the island</string>
     <string name="ext_heart_rate_summary">%1$s · Read a standard Bluetooth heart rate broadcast and show live heart rate in the island</string>
     <string name="ext_charge_summary">%1$s · Replace the power or battery segment in Charging Island</string>
     <string name="ext_face_summary">%1$s · Adds an unlock-state Island to the lock screen</string>

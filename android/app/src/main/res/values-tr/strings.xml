@@ -360,7 +360,7 @@
     <string name="ext_unlock_all_focus_summary">Sistem yetkisi olmadan tüm uygulamalar odak bildirimi gönderebilir</string>
     <string name="state_enabled">Etkin</string>
     <string name="state_disabled">Devre dışı</string>
-    <string name="ext_bluetooth_summary">%1$s · Bluetooth bağlantı/kopmaları dinler, adayı Sistem Arayüzü üzerinden iletir</string>
+    <string name="ext_bluetooth_summary">%1$s · Bluetooth cihazlarının bağlantı durumu değişikliklerini adada gösterir</string>
     <string name="ext_heart_rate_summary">%1$s · Standart nabız yayınını okur, nabzı adada canlı gösterir</string>
     <string name="ext_charge_summary">%1$s · Şarj Adasındaki güç veya pil bölümünü değiştirir</string>
     <string name="ext_face_summary">%1$s · Kilit ekranına kilit açma adası ekler</string>

@@ -305,7 +305,7 @@
     <string name="ext_heart_rate_no_broadcast_devices">لم يتم العثور على جهاز يبث معدل ضربات القلب. فعّل البث على الجهاز القابل للارتداء ثم أعد المحاولة.</string>
     <string name="ext_heart_rate_scan_failed">فشل فحص أجهزة بث معدل ضربات القلب</string>
     <string name="ext_heart_rate_connecting">تم حفظ الجهاز. جارٍ الاتصال…</string>
-    <string name="ext_bluetooth_summary">%1$s · راقب اتصال وانقطاع أجهزة البلوتوث، وحوّل الجزيرة عن طريق واجهة النظام</string>
+    <string name="ext_bluetooth_summary">%1$s · عرض تغيّرات حالة اتصال أجهزة البلوتوث في الجزيرة</string>
     <string name="ext_heart_rate_summary">%1$s · قراءة بث معدل ضربات القلب القياسي عبر Bluetooth وعرضه في الجزيرة مباشرةً</string>
     <string name="ext_charge_enable">تفعيل هوك أيلاند الشحن</string>
     <string name="ext_charge_enable_summary">أعد التشغيل بعد تبديل واجهة النظام لكي يتفعل</string>
