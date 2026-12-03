@@ -200,8 +200,9 @@ internal object CatIslandHook : BaseHook() {
                 val view = chain.thisObject as? View
                 val event = chain.args.firstOrNull() as? MotionEvent
                 if (view != null && event != null && Looper.myLooper() == Looper.getMainLooper()) {
-                    // Observe only; the island keeps its original click, expand and swipe handling.
-                    runCatching { current?.onTouch(view, event) }
+                    if (runCatching { current?.onTouch(view, event) }.getOrNull() == true) {
+                        return@intercept true
+                    }
                 }
                 chain.proceed()
             }
@@ -237,6 +238,7 @@ internal object CatIslandHook : BaseHook() {
         private var downAt = 0L
         private var downX = 0f
         private var downY = 0f
+        private var shelterTouch = WeakReference<View>(null)
 
         init {
             view.addOnAttachStateChangeListener(this)
@@ -266,32 +268,52 @@ internal object CatIslandHook : BaseHook() {
             dirty = true
         }
 
-        fun onTouch(window: View, event: MotionEvent) {
-            val target = slot.get() ?: return
-            val drawable = cat ?: return
-            if (quiet || target.rootView !== window.rootView || !target.canDrawPet()) return
+        fun onTouch(window: View, event: MotionEvent): Boolean {
+            val captured = shelterTouch.get()
+            if (captured != null && captured !== window) return false
+            val target = slot.get()
+            val drawable = cat
+            val canReact = !quiet && target != null && drawable != null &&
+                target.rootView === window.rootView && target.canDrawPet()
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    downAt = 0L
+                    shelterTouch.clear()
+                    if (!canReact) return false
                     val location = IntArray(2)
                     target.getLocationOnScreen(location)
                     downX = event.rawX
                     downY = event.rawY
-                    downAt = if (drawable.hit(downX - location[0], downY - location[1])) event.eventTime else 0L
+                    if (drawable.hit(downX - location[0], downY - location[1])) {
+                        downAt = event.eventTime
+                        // A peek tap stays in the pet island so its jump out remains visible.
+                        if (drawable.sheltering) shelterTouch = WeakReference(window)
+                    }
                 }
                 MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
-                    if (downAt == 0L) return
-                    val slop = ViewConfiguration.get(target.context).scaledTouchSlop
-                    if (kotlin.math.abs(event.rawX - downX) > slop || kotlin.math.abs(event.rawY - downY) > slop) downAt = 0L
-                    if (event.actionMasked == MotionEvent.ACTION_UP) {
-                        if (downAt != 0L && event.eventTime - downAt < ViewConfiguration.getLongPressTimeout()) {
-                            drawable.react()
+                    if (downAt != 0L && canReact) {
+                        val slop = ViewConfiguration.get(target.context).scaledTouchSlop
+                        if (kotlin.math.abs(event.rawX - downX) > slop || kotlin.math.abs(event.rawY - downY) > slop) downAt = 0L
+                        if (event.actionMasked == MotionEvent.ACTION_UP &&
+                            downAt != 0L && event.eventTime - downAt < ViewConfiguration.getLongPressTimeout()
+                        ) {
+                            val location = IntArray(2)
+                            target.getLocationOnScreen(location)
+                            drawable.react(downX - location[0])
                             target.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         }
+                    }
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
                         downAt = 0L
                     }
                 }
                 MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> downAt = 0L
             }
+            val consumed = shelterTouch.get() === window
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                shelterTouch.clear()
+            }
+            return consumed
         }
 
         override fun onPreDraw(): Boolean {
@@ -379,8 +401,27 @@ private data class CatLane(
     val spriteWidth: Int,
     val hopRoom: Int = 0,
     val cutouts: List<Rect> = emptyList(),
-    val parkingPosition: Float = 0.5f,
-)
+    val shelter: Rect? = null,
+    val otherLane: CatLane? = null,
+) {
+    val travel = right - left - spriteWidth
+    val positionScale = travel.coerceAtLeast(1)
+    val hideout = shelter?.let { opening(it, this) }
+    val otherHideout = shelter?.let { camera -> otherLane?.let { opening(camera, it) } }
+
+    private fun opening(camera: Rect, lane: CatLane): IslandPetRoam.Shelter {
+        val onRight = camera.left >= lane.right
+        val hiddenLeft = if (onRight) camera.left else camera.right - spriteWidth
+        val peekLeft = hiddenLeft + (if (onRight) -0.55f else 0.55f) * spriteWidth
+        return IslandPetRoam.Shelter(
+            onRight,
+            (hiddenLeft - left).toFloat() / positionScale,
+            (peekLeft - left) / positionScale,
+            (lane.left - left).toFloat() / positionScale,
+            (lane.right - spriteWidth - left).toFloat() / positionScale,
+        )
+    }
+}
 
 /** Find one continuous stretch of floor away from the front camera, text and icons. */
 private fun findCatLane(host: View, aspect: Float, separate: Boolean): CatLane? {
@@ -405,18 +446,30 @@ private fun findCatLane(host: View, aspect: Float, separate: Boolean): CatLane? 
     if (end <= start || maximumHeight < minimumHeight) return null
     if (separate) {
         val jumpClearance = minOf((4 * density).roundToInt(), maximumHeight / 5)
-        val height = minOf((maximumHeight - jumpClearance).coerceAtLeast(minimumHeight),
+        val preferredHeight = minOf((maximumHeight - jumpClearance).coerceAtLeast(minimumHeight),
             ((end - start) / aspect).toInt())
-        if (height < minimumHeight) return null
-        val width = (height * aspect).roundToInt().coerceAtLeast(1)
         occupied.sortBy { it.left }
-        val parking = findOpenRun(occupied, start, end, bottom, height, width, padding)
-        val parkingPosition = if (parking == null || end - start == width) {
-            if (occupied.any { it.bottom > bottom - height && it.top < bottom }) 0f else 0.5f
-        } else {
-            ((parking.left + parking.right - width) / 2f - start) / (end - start - width)
+        for (height in preferredHeight downTo minimumHeight) {
+            val width = (height * aspect).roundToInt().coerceAtLeast(1)
+            val hopRoom = minOf(jumpClearance, bottom - top - height).coerceAtLeast(0)
+            val lane = findOpenRun(occupied, start, end, bottom, height, width, padding, hopRoom) ?: continue
+            val shelter = occupied.asSequence().filter {
+                it.bottom > bottom - height && it.top < bottom && it.left < end && it.right > start
+            }.minByOrNull {
+                if (it.left >= lane.right) it.left - lane.right else lane.left - it.right
+            }
+            val otherLane = shelter?.let { camera ->
+                val onRight = camera.left >= lane.right
+                val otherStart = if (onRight) maxOf(start, camera.right + padding) else start
+                val otherEnd = if (onRight) end else minOf(end, camera.left - padding)
+                if (otherEnd - otherStart < width) null else {
+                    findOpenRun(occupied, otherStart, otherEnd, bottom, height, width, padding, hopRoom)
+                        ?.takeIf { if (onRight) it.left == otherStart else it.right == otherEnd }
+                }
+            }
+            return lane.copy(cutouts = occupied, shelter = shelter, otherLane = otherLane)
         }
-        return CatLane(start, end, bottom, height, width, bottom - top - height, occupied, parkingPosition)
+        return null
     }
 
     val position = IntArray(2)
@@ -484,19 +537,20 @@ private fun findOpenRun(
     height: Int,
     width: Int,
     padding: Int,
+    hopRoom: Int = 0,
 ): CatLane? {
     var cursor = start
     var best: CatLane? = null
     for (item in occupied) {
-        if (item.bottom <= bottom - height || item.top >= bottom) continue
+        if (item.bottom <= bottom - height - hopRoom || item.top >= bottom) continue
         val stop = minOf(end, item.left - padding)
         if (stop - cursor >= width && stop - cursor > (best?.let { it.right - it.left } ?: 0)) {
-            best = CatLane(cursor, stop, bottom, height, width)
+            best = CatLane(cursor, stop, bottom, height, width, hopRoom)
         }
         cursor = maxOf(cursor, item.right + padding)
     }
     if (end - cursor >= width && end - cursor > (best?.let { it.right - it.left } ?: 0)) {
-        best = CatLane(cursor, end, bottom, height, width)
+        best = CatLane(cursor, end, bottom, height, width, hopRoom)
     }
     return best
 }
@@ -510,6 +564,7 @@ private class IslandCat(
     private val host = WeakReference(host)
     private val paint = Paint()
     private val destination = RectF()
+    private val visibleSprite = RectF()
     private var lane: CatLane? = null
     private var quiet = false
     private var reactedAt = 0L
@@ -521,20 +576,29 @@ private class IslandCat(
     private val leftMotion = atlas.available(PetMotion.WalkLeft, PetMotion.Left, PetMotion.WalkRight, PetMotion.Right, PetMotion.Run)
 
 
-    fun hit(x: Float, y: Float): Boolean = destination.contains(x, y) &&
-        lane?.cutouts.orEmpty().none { it.contains(x.toInt(), y.toInt()) }
+    val sheltering: Boolean get() = !quiet && roaming?.sheltering == true
 
-    fun react() {
+    fun hit(x: Float, y: Float): Boolean =
+        (if (roaming != null) visibleSprite else destination).contains(x, y) &&
+            lane?.cutouts.orEmpty().none { it.contains(x.toInt(), y.toInt()) }
+
+    fun react(x: Float) {
         val now = SystemClock.uptimeMillis()
-        if (roaming == null) reactedAt = now else roaming.greet(now)
+        if (roaming == null) reactedAt = now else roaming.react(now, x < destination.centerX())
         invalidateSelf()
     }
 
     fun update(newLane: CatLane, quietMode: Boolean) {
         if (lane == newLane && quiet == quietMode) return
         lane = newLane
+        if (quiet != quietMode) roaming?.reset(SystemClock.uptimeMillis())
         quiet = quietMode
-        setBounds(newLane.left, newLane.bottom - newLane.height - newLane.hopRoom, newLane.right, newLane.bottom)
+        setBounds(
+            minOf(newLane.left, newLane.shelter?.left ?: newLane.left, newLane.otherLane?.left ?: newLane.left),
+            newLane.bottom - newLane.height - newLane.hopRoom,
+            maxOf(newLane.right, newLane.shelter?.right ?: newLane.right, newLane.otherLane?.right ?: newLane.right),
+            newLane.bottom,
+        )
         invalidateSelf()
     }
 
@@ -602,18 +666,33 @@ private class IslandCat(
     }
 
     private fun drawRoaming(canvas: Canvas, target: View, floor: CatLane, roam: IslandPetRoam, now: Long) {
-        val travel = floor.right - floor.left - floor.spriteWidth
-        if (!quiet) roam.advance(now, travel / target.resources.displayMetrics.density)
-        val position = if (quiet) floor.parkingPosition else roam.position
+        if (!quiet) {
+            roam.advance(now, floor.positionScale / target.resources.displayMetrics.density, floor.hideout, floor.otherHideout)
+        }
         val lift = if (quiet) 0f else floor.hopRoom * roam.lifting
-        val left = floor.left + travel * position
+        val offset = when {
+            quiet -> floor.travel * 0.5f
+            floor.travel == 0 && roam.cameraOnRight == null -> 0f
+            else -> floor.positionScale * roam.position
+        }
+        val left = floor.left + offset
         val bottom = floor.bottom - lift
         destination.set(left, bottom - floor.height, left + floor.spriteWidth, bottom)
+        visibleSprite.set(destination)
+        val cameraOnRight = roam.cameraOnRight == true
+        val edge = floor.shelter?.takeIf { sheltering }?.let { if (cameraOnRight) it.left else it.right }
+        if (edge != null) {
+            // Mask the far side too, so a wide sprite can disappear behind a narrow lens.
+            if (cameraOnRight) visibleSprite.right = minOf(visibleSprite.right, edge.toFloat())
+            else visibleSprite.left = maxOf(visibleSprite.left, edge.toFloat())
+        }
+        if (!quiet && !roam.visible) visibleSprite.setEmpty()
         val motion = when {
             quiet -> sleepMotion
-            roam.action == IslandPetRoam.Action.Hop -> hopMotion
+            roam.action == IslandPetRoam.Action.Hop || roam.action == IslandPetRoam.Action.HideJump ||
+                roam.action == IslandPetRoam.Action.HideExit -> hopMotion
             roam.action == IslandPetRoam.Action.Greet -> greetMotion
-            roam.action == IslandPetRoam.Action.Look -> lookMotion
+            roam.action == IslandPetRoam.Action.Look || roam.peeking -> lookMotion
             roam.action == IslandPetRoam.Action.Walk && roam.facingRight -> rightMotion
             roam.action == IslandPetRoam.Action.Walk -> leftMotion
             else -> PetMotion.Idle
@@ -626,20 +705,24 @@ private class IslandCat(
             PetMotion.Left, PetMotion.WalkLeft -> roam.facingRight
             else -> false
         }
-        canvas.save()
-        floor.cutouts.forEach { canvas.clipOutRect(it) }
-        if (mirrored) canvas.scale(-1f, 1f, destination.centerX(), destination.centerY())
-        val frameDelay = atlas.draw(canvas, destination, motion, if (quiet) null else roam.elapsed, paint)
-        canvas.restore()
+        var frameDelay: Long? = null
+        if (!visibleSprite.isEmpty) {
+            canvas.save()
+            if (edge != null) canvas.clipRect(visibleSprite)
+            floor.cutouts.forEach { canvas.clipOutRect(it) }
+            if (mirrored) canvas.scale(-1f, 1f, destination.centerX(), destination.centerY())
+            val direction = if (cameraOnRight) -1f else 1f
+            if (quiet || !roam.peeking || !atlas.drawLook(canvas, destination, petLookDirection(direction, -0.3f), paint)) {
+                frameDelay = atlas.draw(canvas, destination, motion, if (quiet) null else roam.elapsed, paint)
+            }
+            canvas.restore()
+        }
 
         target.removeCallbacks(this)
         if (elapsed < FADE_TIME) {
             target.postDelayed(this, 32)
         } else if (!quiet) {
-            val positionDelay = when (roam.action) {
-                IslandPetRoam.Action.Walk, IslandPetRoam.Action.Hop, IslandPetRoam.Action.Greet -> 34L
-                else -> Long.MAX_VALUE
-            }
+            val positionDelay = if (roam.moving) 34L else Long.MAX_VALUE
             val delay = minOf(frameDelay ?: Long.MAX_VALUE, positionDelay, roam.remaining).coerceAtLeast(16L)
             target.postDelayed(this, delay)
         }

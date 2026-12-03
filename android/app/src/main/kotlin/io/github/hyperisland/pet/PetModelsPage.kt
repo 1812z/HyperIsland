@@ -1,9 +1,14 @@
 package io.github.hyperisland.pet
 
 import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +29,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -32,8 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,11 +56,13 @@ import io.github.hyperisland.compose.component.AppCard
 import io.github.hyperisland.compose.component.AppTextField
 import io.github.hyperisland.compose.component.DetailGridPage
 import io.github.hyperisland.compose.component.SettingsActionWithArrow
+import io.github.hyperisland.compose.component.SectionTitle
 import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.compose.data.FlutterPrefsRepository
 import io.github.hyperisland.compose.data.rememberStringPreference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -59,6 +72,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private enum class PetImportPicker { Zip, Folder }
 
 @Composable
 internal fun PetModelsPage(prefs: FlutterPrefsRepository, onBack: () -> Unit) {
@@ -75,7 +90,7 @@ internal fun PetModelsPage(prefs: FlutterPrefsRepository, onBack: () -> Unit) {
     var sheetError by remember { mutableStateOf<Int?>(null) }
     var showImport by remember { mutableStateOf(false) }
     var enterId by remember { mutableStateOf(false) }
-    var openFileAfterDismiss by remember { mutableStateOf(false) }
+    var importPicker by remember { mutableStateOf<PetImportPicker?>(null) }
     var catalogInput by remember { mutableStateOf("") }
     LaunchedEffect(store) { models = withContext(Dispatchers.IO) { store.models() } }
 
@@ -111,6 +126,9 @@ internal fun PetModelsPage(prefs: FlutterPrefsRepository, onBack: () -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runAction(R.string.pet_model_invalid, inSheet = false) { store.import(uri) }
     }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) runAction(R.string.pet_model_invalid_folder, inSheet = false) { store.importFolder(uri) }
+    }
     DetailGridPage(
         title = stringResource(R.string.pet_model_manage),
         onBack = onBack,
@@ -120,7 +138,7 @@ internal fun PetModelsPage(prefs: FlutterPrefsRepository, onBack: () -> Unit) {
             FloatingActionButton(onClick = {
                 if (!working) {
                     enterId = false
-                    openFileAfterDismiss = false
+                    importPicker = null
                     catalogInput = ""
                     sheetError = null
                     showImport = true
@@ -159,9 +177,12 @@ internal fun PetModelsPage(prefs: FlutterPrefsRepository, onBack: () -> Unit) {
         title = stringResource(if (enterId) R.string.pet_model_import_id else R.string.pet_model_add),
         onDismissRequest = { if (!working) showImport = false },
         onDismissFinished = {
-            if (openFileAfterDismiss) {
-                openFileAfterDismiss = false
-                picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+            val source = importPicker
+            importPicker = null
+            when (source) {
+                PetImportPicker.Zip -> picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                PetImportPicker.Folder -> folderPicker.launch(null)
+                null -> Unit
             }
         },
     ) {
@@ -209,7 +230,11 @@ internal fun PetModelsPage(prefs: FlutterPrefsRepository, onBack: () -> Unit) {
                 AppCard(modifier = Modifier.fillMaxWidth()) {
                     SettingsActionWithArrow(stringResource(R.string.pet_model_import_id)) { enterId = true }
                     SettingsActionWithArrow(stringResource(R.string.pet_model_import_file)) {
-                        openFileAfterDismiss = true
+                        importPicker = PetImportPicker.Zip
+                        showImport = false
+                    }
+                    SettingsActionWithArrow(stringResource(R.string.pet_model_import_folder)) {
+                        importPicker = PetImportPicker.Folder
                         showImport = false
                     }
                 }
@@ -226,7 +251,7 @@ internal fun PetModelsPage(prefs: FlutterPrefsRepository, onBack: () -> Unit) {
         ) {
             PetModelSheetContent {
                 if (!confirmingDelete) {
-                    PetAnimation(store, model.id, PetMotion.Idle, false, Modifier.fillMaxWidth().height(140.dp))
+                    PetModelActionPreview(store, model.id)
                     Text(model.name, style = MiuixTheme.textStyles.title3, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (model.description.isNotBlank()) Text(model.description, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 } else {
@@ -262,6 +287,82 @@ internal fun PetModelsPage(prefs: FlutterPrefsRepository, onBack: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun PetModelActionPreview(store: PetModelStore, id: String) {
+    val result by produceState<PetAtlas?>(null, store, id) {
+        value = withContext(Dispatchers.IO) { store.atlas(id) }
+    }
+    val atlas = result ?: return
+    val available = remember(atlas) { PetMotion.entries.filter(atlas::hasMotion) }
+    var selectedIndex by remember(atlas) { mutableIntStateOf(0) }
+    val motion = available.getOrNull(selectedIndex)
+    val directionPreview = motion == null
+    val options = available.map { stringResource(it.previewLabel()) } +
+        if (atlas.hasDirectionalLook) listOf(stringResource(R.string.pet_motion_direction)) else emptyList()
+
+    val paint = remember { Paint() }
+    val bounds = remember { RectF() }
+    var elapsed by remember(atlas, selectedIndex) { mutableLongStateOf(0L) }
+    val nextFrame = remember(atlas, selectedIndex) { longArrayOf(0L) }
+    LaunchedEffect(atlas, selectedIndex) {
+        if (motion != null && !atlas.isAnimated(motion)) return@LaunchedEffect
+        val start = SystemClock.uptimeMillis()
+        while (true) {
+            delay(if (directionPreview) 210 else nextFrame[0].coerceAtLeast(16))
+            elapsed = SystemClock.uptimeMillis() - start
+        }
+    }
+    Canvas(Modifier.fillMaxWidth().height(140.dp)) {
+        val width = minOf(size.width, size.height * atlas.aspect)
+        val height = width / atlas.aspect
+        val left = (size.width - width) / 2
+        val top = (size.height - height) / 2
+        bounds.set(left, top, left + width, top + height)
+        drawIntoCanvas {
+            val canvas = it.nativeCanvas
+            val shown = directionPreview && atlas.drawLook(
+                canvas, bounds, (elapsed / 210L % PET_LOOK_DIRECTIONS).toInt(), paint,
+            )
+            if (!shown) {
+                nextFrame[0] = atlas.draw(canvas, bounds, motion ?: PetMotion.Idle, elapsed, paint) ?: 0L
+            }
+        }
+    }
+    if (options.size > 1) {
+        SectionTitle(stringResource(R.string.pet_model_preview_motion))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEachIndexed { index, label ->
+                val active = index == selectedIndex
+                AppActionTextButton(
+                    text = label,
+                    onClick = { selectedIndex = index },
+                    modifier = Modifier.semantics { selected = active },
+                    colors = if (active) ButtonDefaults.textButtonColorsPrimary() else null,
+                )
+            }
+        }
+    }
+}
+
+private fun PetMotion.previewLabel() = when (this) {
+    PetMotion.Idle -> R.string.pet_motion_idle
+    PetMotion.Right -> R.string.pet_motion_run_right
+    PetMotion.Left -> R.string.pet_motion_run_left
+    PetMotion.Wave -> R.string.pet_motion_wave
+    PetMotion.Jump -> R.string.pet_motion_jump
+    PetMotion.Failed -> R.string.pet_motion_failed
+    PetMotion.Wait -> R.string.pet_motion_wait
+    PetMotion.Run -> R.string.pet_motion_activity
+    PetMotion.Review -> R.string.pet_motion_review
+    PetMotion.WalkRight -> R.string.pet_motion_walk_right
+    PetMotion.WalkLeft -> R.string.pet_motion_walk_left
+    PetMotion.Sleep -> R.string.pet_motion_sleep
+    PetMotion.Eat -> R.string.pet_motion_eat
 }
 
 @Composable

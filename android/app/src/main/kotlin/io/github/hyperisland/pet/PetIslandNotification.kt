@@ -83,6 +83,7 @@ internal object PetIslandNotification {
         val expandable = prefs.getBoolean(CatDenSettings.EXPANDABLE, CatDenSettings.EXPANDABLE_DEFAULT)
         val quiet = prefs.getBoolean(CatDenSettings.QUIET, CatDenSettings.QUIET_DEFAULT)
         val state = CatDenStore(app, id).read() ?: CatState()
+        val displayName = state.nickname ?: model.name
         val idle = sprite.previewBitmap(PetMotion.Idle, null)
         val icon = Icon.createWithBitmap(idle)
         val effectiveAction = action.takeIf { expandable }
@@ -90,12 +91,12 @@ internal object PetIslandNotification {
 
         fun publish(bitmap: Bitmap, feedbackText: String?) {
             val status = app.getString(R.string.pet_den_mini_status, state.fullness, state.mood, state.energy, state.affection)
-            val light = if (expandable) panel(app, model, status, bitmap, feedbackText, dark = false) else null
-            val dark = if (expandable) panel(app, model, status, bitmap, feedbackText, dark = true) else null
+            val light = if (expandable) panel(app, model.id, displayName, status, bitmap, feedbackText, dark = false) else null
+            val dark = if (expandable) panel(app, model.id, displayName, status, bitmap, feedbackText, dark = true) else null
             IslandDispatcher.sendBroadcast(app, IslandRequest(
                 title = "",
                 content = "",
-                focusTitle = model.name,
+                focusTitle = displayName,
                 focusContent = status,
                 icon = compactMarker,
                 focusIcon = icon,
@@ -160,10 +161,13 @@ internal object PetIslandNotification {
             prefs.getBoolean(CatDenSettings.SHOW_ON_ISLAND, CatDenSettings.SHOW_ON_ISLAND_DEFAULT) &&
             CatDenSettings.displayMode(prefs.getString(CatDenSettings.DISPLAY_MODE)) == CatDenSettings.SEPARATE
 
-    private fun panel(context: Context, model: PetModel, status: String, bitmap: Bitmap, feedback: String?, dark: Boolean) =
+    private fun panel(
+        context: Context, modelId: String, displayName: String, status: String,
+        bitmap: Bitmap, feedback: String?, dark: Boolean,
+    ) =
         RemoteViews(context.packageName, R.layout.focus_notification_pet_den).apply {
             setImageViewBitmap(R.id.pet_den_sprite, bitmap)
-            setTextViewText(R.id.pet_den_name, model.name)
+            setTextViewText(R.id.pet_den_name, displayName)
             setTextViewText(R.id.pet_den_status, status)
             setTextViewText(R.id.pet_den_feedback, feedback.orEmpty())
             setViewVisibility(R.id.pet_den_feedback, if (feedback == null) View.INVISIBLE else View.VISIBLE)
@@ -180,7 +184,7 @@ internal object PetIslandNotification {
                     setTextColor(viewId, primary)
                     setTextViewText(viewId, context.getString(action.label()))
                 }
-                setOnClickPendingIntent(viewId, careIntent(context, model.id, action))
+                setOnClickPendingIntent(viewId, careIntent(context, modelId, action))
             }
         }
 

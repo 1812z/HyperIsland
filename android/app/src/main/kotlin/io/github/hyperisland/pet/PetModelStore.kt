@@ -2,6 +2,7 @@ package io.github.hyperisland.pet
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import io.github.hyperisland.XposedPrefsSyncApp
 import io.github.hyperisland.compose.data.FlutterPrefsRepository
 import java.io.DataInputStream
@@ -109,6 +110,47 @@ internal class PetModelStore(context: Context) {
         } finally {
             archive.delete()
         }
+    }
+
+    fun importFolder(tree: Uri) = synchronized(lock) {
+        checkCapacity()
+        try {
+            val metadata = requireNotNull(findTreeDocument(tree, "pet.json"))
+            val resolver = app.contentResolver
+            val text = requireNotNull(resolver.openInputStream(metadata))
+                .use { it.readBounded(MAX_MANIFEST_BYTES) }.toString(Charsets.UTF_8)
+            val manifest = PetManifest.parse(text)
+            checkCapacity(manifest.sourceId)
+            val image = requireNotNull(findTreeDocument(tree, spritePath(manifest)))
+            val bytes = requireNotNull(resolver.openInputStream(image)).use { it.readBounded(MAX_PET_IMAGE_BYTES) }
+            saveModel(text, bytes)
+        } catch (error: PetImportException) {
+            throw error
+        } catch (_: Exception) {
+            throw PetImportException(PetImportError.Invalid)
+        }
+    }
+
+    private fun findTreeDocument(tree: Uri, path: String): Uri? {
+        val idColumn = DocumentsContract.Document.COLUMN_DOCUMENT_ID
+        val nameColumn = DocumentsContract.Document.COLUMN_DISPLAY_NAME
+        val projection = arrayOf(idColumn, nameColumn)
+        var parent = DocumentsContract.getTreeDocumentId(tree)
+        for (segment in path.split('/')) {
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent)
+            parent = app.contentResolver.query(children, projection, null, null, null)?.use { cursor ->
+                val idIndex = cursor.getColumnIndexOrThrow(idColumn)
+                val nameIndex = cursor.getColumnIndexOrThrow(nameColumn)
+                var match: String? = null
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(nameIndex) != segment) continue
+                    require(match == null)
+                    match = cursor.getString(idIndex)
+                }
+                match
+            } ?: return null
+        }
+        return DocumentsContract.buildDocumentUriUsingTree(tree, parent)
     }
 
     fun importFromCatalog(input: String) {

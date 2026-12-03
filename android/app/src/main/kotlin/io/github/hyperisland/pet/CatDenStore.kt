@@ -17,6 +17,7 @@ internal data class CatState(
     val energy: Int = 80,
     val interactions: Int = 0,
     val cooldowns: Map<CatCare, Long> = emptyMap(),
+    val nickname: String? = null,
 ) {
     fun canCare(action: CatCare): Boolean = when (action) {
         CatCare.Feed -> fullness < 100
@@ -26,21 +27,6 @@ internal data class CatState(
     }
 
     fun onCooldown(action: CatCare) = (cooldowns[action] ?: 0L) > 0L
-
-    fun bondLabel() = when {
-        affection >= 80 -> R.string.pet_bond_best
-        affection >= 45 -> R.string.pet_bond_close
-        affection >= 15 -> R.string.pet_bond_friend
-        else -> R.string.pet_bond_new
-    }
-
-    fun needsLabel() = when {
-        fullness < 25 -> R.string.pet_mood_hungry
-        energy < 25 -> R.string.pet_mood_tired
-        mood < 30 -> R.string.pet_mood_lonely
-        mood >= 80 -> R.string.pet_mood_happy
-        else -> R.string.cat_den_home
-    }
 }
 
 internal enum class PetCareFeedback { Success, Full, Happy, Tired, Hungry, Rested, Cooldown }
@@ -75,6 +61,12 @@ internal fun CatCare.message(feedback: PetCareFeedback) = when (feedback) {
     PetCareFeedback.Cooldown -> R.string.pet_care_cooldown
 }
 
+internal fun limitPetName(value: String): String {
+    val singleLine = value.replace('\r', ' ').replace('\n', ' ').replace('\t', ' ')
+    val count = singleLine.codePointCount(0, singleLine.length).coerceAtMost(24)
+    return singleLine.substring(0, singleLine.offsetByCodePoints(0, count))
+}
+
 /** The den's progress belongs to this installation and is kept out of presets. */
 internal class CatDenStore(context: Context, id: String) {
     private val prefs = context.applicationContext.getSharedPreferences(preferencesName(id), Context.MODE_PRIVATE)
@@ -88,6 +80,7 @@ internal class CatDenStore(context: Context, id: String) {
             affection = prefs.getInt("affection", 0).coerceIn(0, 100),
             energy = decayed(prefs.getInt("energy", 80), now, prefs.getLong("energy_at", lastFed), 40),
             interactions = prefs.getInt("interactions", 0).coerceAtLeast(0),
+            nickname = prefs.getString("nickname", null)?.takeIf(String::isNotBlank),
             cooldowns = CatCare.entries.associateWith { action ->
                 val last = prefs.getLong("care_${action.name}", 0L)
                 if (last == 0L) 0L else (action.cooldown - (now - last).coerceAtLeast(0L)).coerceAtLeast(0L)
@@ -101,11 +94,14 @@ internal class CatDenStore(context: Context, id: String) {
         return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    fun adopt(): CatState = synchronized(lock) {
+    fun adopt(name: String): CatState = synchronized(lock) {
         val now = System.currentTimeMillis()
         read(now)?.let { return@synchronized it }
-        CatState().also { cat ->
+        val nickname = limitPetName(name.trim()).trim()
+        require(nickname.isNotEmpty())
+        CatState(nickname = nickname).also { cat ->
             prefs.edit()
+                .putString("nickname", nickname)
                 .putLong("fed_at", now)
                 .putLong("played_at", now)
                 .putInt("fullness", cat.fullness)
@@ -114,6 +110,14 @@ internal class CatDenStore(context: Context, id: String) {
                 .putLong("energy_at", now)
                 .apply()
         }
+    }
+
+    fun rename(name: String): CatState? = synchronized(lock) {
+        val nickname = limitPetName(name.trim()).trim()
+        require(nickname.isNotEmpty())
+        val cat = read() ?: return@synchronized null
+        prefs.edit().putString("nickname", nickname).apply()
+        cat.copy(nickname = nickname)
     }
 
     fun isAdopted(): Boolean = prefs.getLong("fed_at", 0L) != 0L
@@ -136,7 +140,7 @@ internal class CatDenStore(context: Context, id: String) {
             else -> null
         }
         if (denied != null) return@synchronized PetCareResult(cat, denied)
-        val updated = CatState(
+        val updated = cat.copy(
             fullness = (cat.fullness + action.fullness).coerceIn(0, 100),
             mood = (cat.mood + action.mood).coerceIn(0, 100),
             affection = (cat.affection + action.bond).coerceAtMost(100),

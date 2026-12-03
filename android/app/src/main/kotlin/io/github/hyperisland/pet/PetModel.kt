@@ -10,10 +10,15 @@ import android.graphics.RectF
 import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.InputStream
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.roundToInt
 
 private const val CELL_WIDTH = 192
 private const val CELL_HEIGHT = 208
 private const val COLUMNS = 8
+private const val LOOK_FIRST_ROW = 9
+internal const val PET_LOOK_DIRECTIONS = 16
 internal const val MAX_PET_IMAGE_BYTES = 16 * 1024 * 1024
 
 internal enum class PetMotion(
@@ -39,6 +44,8 @@ internal enum class PetMotion(
 internal data class PetStrip(val row: Int, val frames: Int, val durations: List<Int> = emptyList())
 
 internal data class PetManifest(val sourceId: String, val name: String, val description: String, val json: JSONObject) {
+    fun hasLookRows(rows: Int): Boolean = json.optInt("spriteVersionNumber") == 2 && rows >= LOOK_FIRST_ROW + 2
+
     fun strip(motion: PetMotion, rows: Int): PetStrip? {
         val states = json.optJSONArray("states")
         if (states != null) {
@@ -91,10 +98,19 @@ internal fun DataInputStream.readPetManifest(): PetManifest {
 internal class PetAtlas private constructor(
     private val bitmap: Bitmap,
     private val tracks: Map<PetMotion, PetTrack>,
+    private val lookFrames: List<Rect?>,
     val aspect: Float,
 ) {
     private class PetTrack(val frames: List<Rect>, val durations: List<Int>) {
         val period = durations.sum()
+    }
+
+    val hasDirectionalLook = lookFrames.any { it != null }
+
+    fun drawLook(canvas: Canvas, bounds: RectF, direction: Int, paint: Paint): Boolean {
+        val frame = lookFrames.getOrNull(direction) ?: return false
+        canvas.drawBitmap(bitmap, frame, bounds, paint)
+        return true
     }
 
     fun isAnimated(motion: PetMotion): Boolean = trackFor(motion).frames.size > 1
@@ -148,27 +164,39 @@ internal class PetAtlas private constructor(
             require(bitmap.width == width * COLUMNS && bitmap.height == height * rows)
             val pixels = IntArray(width * height)
             val crop = Rect()
+            fun visibleCell(row: Int, column: Int): Rect? {
+                val x = column * width
+                val y = row * height
+                bitmap.getPixels(pixels, 0, width, x, y, width, height)
+                val alpha = visibleBounds(pixels, width, height) ?: return null
+                crop.union(alpha)
+                return Rect(x, y, x + width, y + height)
+            }
             val cells = PetMotion.entries.associateWith { motion ->
                 val strip = manifest.strip(motion, rows) ?: return@associateWith emptyList()
                 (0 until strip.frames).mapNotNull { column ->
-                    val x = column * width
-                    val y = strip.row * height
-                    bitmap.getPixels(pixels, 0, width, x, y, width, height)
-                    val alpha = visibleBounds(pixels, width, height) ?: return@mapNotNull null
-                    crop.union(alpha)
+                    val cell = visibleCell(strip.row, column) ?: return@mapNotNull null
                     val duration = strip.durations.getOrNull(column)?.takeIf { it > 0 }
                         ?: motion.durations[minOf(column, motion.durations.lastIndex)]
-                    duration to Rect(x, y, x + width, y + height)
+                    duration to cell
                 }
             }
             require(cells.getValue(PetMotion.Idle).isNotEmpty())
+            val lookCells = if (manifest.hasLookRows(rows)) {
+                List(PET_LOOK_DIRECTIONS) { index ->
+                    visibleCell(LOOK_FIRST_ROW + index / COLUMNS, index % COLUMNS)
+                }
+            } else emptyList()
+            fun cropCell(cell: Rect): Rect = Rect(
+                cell.left + crop.left, cell.top + crop.top, cell.left + crop.right, cell.top + crop.bottom,
+            )
             val tracks = cells.filterValues { it.isNotEmpty() }.mapValues { (_, frames) ->
                 PetTrack(
-                    frames.map { (_, cell) -> Rect(cell.left + crop.left, cell.top + crop.top, cell.left + crop.right, cell.top + crop.bottom) },
+                    frames.map { (_, cell) -> cropCell(cell) },
                     frames.map { (duration, _) -> duration },
                 )
             }
-            PetAtlas(bitmap, tracks, crop.width().toFloat() / crop.height())
+            PetAtlas(bitmap, tracks, lookCells.map { it?.let(::cropCell) }, crop.width().toFloat() / crop.height())
         }
 
         fun thumbnail(input: InputStream): Bitmap? = DataInputStream(input.buffered()).use { data ->
@@ -196,6 +224,10 @@ internal class PetAtlas private constructor(
         }
     }
 }
+
+/** The v2 rows start up, then advance clockwise in 22.5 degree steps in screen space. */
+internal fun petLookDirection(dx: Float, dy: Float): Int =
+    (atan2(dx, -dy) * (PET_LOOK_DIRECTIONS / (2 * PI))).roundToInt().mod(PET_LOOK_DIRECTIONS)
 
 private fun visibleBounds(pixels: IntArray, width: Int, height: Int): Rect? {
     var left = width

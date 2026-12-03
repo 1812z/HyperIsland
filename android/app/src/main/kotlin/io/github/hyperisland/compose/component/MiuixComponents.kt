@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -286,6 +288,7 @@ internal fun DetailPage(
     topBarContent: @Composable (ScrollBehavior) -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     overlay: @Composable BoxScope.() -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
@@ -319,6 +322,7 @@ internal fun DetailPage(
                     padding = padding,
                     scrollBehavior = scrollBehavior,
                     bottomContentPadding = bottomContentPadding,
+                    state = listState,
                     content = content,
                 )
             }
@@ -444,9 +448,11 @@ private fun PageList(
     horizontalContentPadding: Dp = 16.dp,
     topContentPadding: Dp = 8.dp,
     bottomContentPadding: Dp = 28.dp,
+    state: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
     LazyColumn(
+        state = state,
         modifier = Modifier
             .fillMaxSize()
             .overScrollVertical()

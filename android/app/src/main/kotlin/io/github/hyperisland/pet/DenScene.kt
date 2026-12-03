@@ -40,17 +40,22 @@ import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal const val DEN_FLOOR = 0.81f
+internal const val DEN_FLOOR_TOP = 0.69f
+internal const val DEN_GROUND_BACK = 0.755f
+internal const val DEN_GROUND_FRONT = 0.865f
+internal const val DEN_FLOOR = (DEN_GROUND_BACK + DEN_GROUND_FRONT) / 2f
 
 @Composable
 internal fun DenScene(
     model: PetModel?,
-    store: PetModelStore,
+    sprite: PetAtlas?,
     state: CatState?,
     reaction: PetMotion?,
     previewPaused: Boolean,
     reactionId: Int,
-    onPet: () -> Unit,
+    onPet: (head: Boolean) -> Unit,
+    careAnimation: DenCareAnimation?,
+    onCareAnimationFinished: (DenCareAnimation) -> Unit,
     onPrevious: (() -> Unit)?,
     onNext: (() -> Unit)?,
 ) {
@@ -66,27 +71,27 @@ internal fun DenScene(
         }
         if (model != null) key(model.id) {
             DenPetStage(
-                store, model.id, state, reaction, reactionId, previewPaused, onPet,
+                sprite, state, reaction, reactionId, previewPaused, onPet,
+                careAnimation = careAnimation,
+                onCareAnimationFinished = onCareAnimationFinished,
                 sidePadding = if (hasSwitchers) 55.dp else 20.dp,
                 modifier = Modifier.matchParentSize(),
             )
         }
         Column(Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 18.dp, end = 20.dp)) {
             Text(
-                model?.name ?: stringResource(R.string.pet_model_none), color = ink,
+                state?.nickname ?: model?.name ?: stringResource(R.string.pet_model_none), color = ink,
                 style = MiuixTheme.textStyles.title3, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                stringResource(when {
-                    model == null -> R.string.pet_model_empty_hint
-                    state == null -> R.string.cat_den_waiting
-                    else -> state.needsLabel()
-                }),
-                color = ink.copy(alpha = 0.86f),
-                style = MiuixTheme.textStyles.body2,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (model == null) {
+                Text(
+                    stringResource(R.string.pet_model_empty_hint),
+                    color = ink.copy(alpha = 0.86f),
+                    style = MiuixTheme.textStyles.body2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (onPrevious != null && onNext != null) {
             DenIconButton(MiuixIcons.Symbol.Back.imageVector, stringResource(R.string.pet_den_previous),
@@ -135,7 +140,7 @@ private fun DrawScope.drawDenRoom(dark: Boolean) {
     else listOf(Color(0xffffefe1), Color(0xffefbca9))
     val floor = if (dark) listOf(Color(0xff563a48), Color(0xff352936))
     else listOf(Color(0xffe4ad92), Color(0xffcf917d))
-    val floorTop = size.height * 0.69f
+    val floorTop = size.height * DEN_FLOOR_TOP
     drawRect(Brush.verticalGradient(wall))
     drawRect(
         Brush.verticalGradient(floor, startY = floorTop, endY = size.height),

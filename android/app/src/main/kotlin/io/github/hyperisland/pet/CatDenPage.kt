@@ -1,16 +1,13 @@
 package io.github.hyperisland.pet
 
-import android.graphics.Paint
-import android.graphics.RectF
-import android.os.SystemClock
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -22,22 +19,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppActionTextButton
 import io.github.hyperisland.compose.component.AppCard
+import io.github.hyperisland.compose.component.AppTextField
 import io.github.hyperisland.compose.component.DetailPage
 import io.github.hyperisland.compose.component.PageTopBarIconButton
 import io.github.hyperisland.compose.component.PreferenceDropdown
@@ -70,24 +61,33 @@ import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
+private data class DenSelection(val model: PetModel, val atlas: PetAtlas?)
+
 @Composable
 internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previewPaused: Boolean, onManageModels: () -> Unit) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val id by rememberStringPreference(prefs, CatDenSettings.MODEL_ID, "")
     val models = remember(context) { PetModelStore(context) }
-    val model by produceState<PetModel?>(null, models, id) {
-        value = null
-        if (isPetModelId(id)) value = withContext(Dispatchers.IO) { models.model(id) }
+    val selection by produceState<DenSelection?>(null, models, id) {
+        // Commit the next model and its decoded sprite together. Keep the last card while this loads.
+        value = if (isPetModelId(id)) withContext(Dispatchers.IO) {
+            models.model(id)?.let { DenSelection(it, models.atlas(id)) }
+        } else null
     }
-    val selected = model?.takeIf { it.id == id }
+    val selected = selection?.model
+    val selectionReady = selected == null || selected.id == id
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     var rosterRevision by remember { mutableIntStateOf(0) }
     val roster by produceState(emptyList<PetModel>(), models, rosterRevision, previewPaused) {
         value = withContext(Dispatchers.IO) { models.adoptedModels() }
     }
     var switching by remember { mutableStateOf(false) }
     var pendingAbandon by remember(id) { mutableStateOf(false) }
+    var showNameDialog by remember(id) { mutableStateOf(false) }
+    var namingForAdoption by remember(id) { mutableStateOf(false) }
+    var nameInput by remember(id) { mutableStateOf("") }
     var menuExpanded by remember(id) { mutableStateOf(false) }
     val menuAnchor = rememberGlassPopupAnchor()
     val menuIcon = MiuixIcons.Symbol.More.imageVector
@@ -95,8 +95,10 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
     var modelError by remember { mutableIntStateOf(0) }
     val store = remember(context, selected?.id) { selected?.let { CatDenStore(context, it.id) } }
     var cat by remember(store) { mutableStateOf(store?.read()) }
-    var reaction by remember(id) { mutableStateOf<PetMotion?>(null) }
+    var careAnimation by remember(id) { mutableStateOf<DenCareAnimation?>(null) }
     var careMessage by remember(id) { mutableIntStateOf(0) }
+    var careMessageId by remember(id) { mutableIntStateOf(0) }
+    var reaction by remember(id) { mutableStateOf<PetMotion?>(null) }
     var reactionId by remember(id) { mutableIntStateOf(0) }
     val show = rememberBooleanPreference(prefs, CatDenSettings.SHOW_ON_ISLAND, CatDenSettings.SHOW_ON_ISLAND_DEFAULT)
     val quiet = rememberBooleanPreference(prefs, CatDenSettings.QUIET, CatDenSettings.QUIET_DEFAULT)
@@ -106,7 +108,10 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
     val island = prefs.keepIslandSettings()
 
     DisposableEffect(store) {
-        val stop = store?.observe { cat = store.read() }
+        val visibleId = selected?.id
+        val stop = store?.observe {
+            if (visibleId == prefs.getString(CatDenSettings.MODEL_ID)) cat = store.read()
+        }
         onDispose { stop?.invoke() }
     }
     val adopted = cat != null
@@ -114,7 +119,7 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
         if (store != null && adopted) {
             while (true) {
                 delay(if (cat?.cooldowns?.values?.any { it > 0L } == true) 1_000 else 30_000)
-                cat = store.read()
+                if (selected?.id == prefs.getString(CatDenSettings.MODEL_ID)) cat = store.read()
             }
         }
     }
@@ -125,14 +130,37 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
         }
     }
 
-    fun care(action: CatCare) {
+    LaunchedEffect(id, careMessageId) {
+        if (careMessage != 0) {
+            delay(3_500)
+            careMessage = 0
+        }
+    }
+
+    fun care(action: CatCare, motion: PetMotion? = action.motion()) {
+        if (switching || !selectionReady || prefs.getString(CatDenSettings.MODEL_ID) != selected?.id) return
         val result = store?.care(action) ?: return
         cat = result.state
-        reaction = if (result.feedback == PetCareFeedback.Success || action == CatCare.Pet) action.motion() else PetMotion.Wait
+        val success = result.feedback == PetCareFeedback.Success
         careMessage = action.message(result.feedback)
-        reactionId++
-        haptics.performHapticFeedback(if (result.feedback == PetCareFeedback.Success) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
-        if (separate && show.value && expandable.value) PetIslandNotification.refresh(context)
+        careMessageId++
+        if (success && action != CatCare.Pet) {
+            careAnimation = DenCareAnimation(action)
+            reaction = null
+            scope.launch { listState.animateScrollToItem(0) }
+        } else if (careAnimation == null) {
+            reaction = if (success || action == CatCare.Pet) motion else PetMotion.Wait
+            reactionId++
+        }
+        haptics.performHapticFeedback(if (success) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
+        if (success && separate && show.value && expandable.value) PetIslandNotification.refresh(context)
+    }
+
+    LaunchedEffect(careAnimation) {
+        val animation = careAnimation ?: return@LaunchedEffect
+        // The scene can leave composition if the user scrolls away.
+        delay(8_000)
+        if (careAnimation === animation) careAnimation = null
     }
 
     fun changePet(error: Int, operation: () -> Unit) {
@@ -156,7 +184,7 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
     }
 
     fun switchPet(direction: Int) {
-        if (roster.isEmpty()) return
+        if (!selectionReady || roster.isEmpty()) return
         val index = roster.indexOfFirst { it.id == id }
         val next = if (index < 0) {
             if (direction > 0) roster.first() else roster.last()
@@ -164,15 +192,38 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
         if (next.id != id) changePet(R.string.pet_model_apply_failed) { models.selectAdopted(next.id, prefs) }
     }
 
+    fun askForName(adopt: Boolean) {
+        namingForAdoption = adopt
+        nameInput = limitPetName(cat?.nickname ?: selected?.name.orEmpty())
+        showNameDialog = true
+    }
+
+    fun confirmName() {
+        val petStore = store ?: return
+        if (!selectionReady || nameInput.isBlank() || !showNameDialog) return
+        if (namingForAdoption) {
+            cat = petStore.adopt(nameInput)
+            rosterRevision++
+            reaction = PetMotion.Wave
+            reactionId++
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        } else {
+            cat = petStore.rename(nameInput)
+        }
+        showNameDialog = false
+        if (separate && show.value && expandable.value) PetIslandNotification.refresh(context)
+    }
+
     val current = cat
-    val canSwitch = !switching && roster.any { it.id != id }
+    val canSwitch = roster.any { it.id != selected?.id }
     DetailPage(
         title = stringResource(R.string.cat_den_title),
         onBack = onBack,
+        listState = listState,
         actions = {
-            if (current != null && !switching) {
+            if (current != null) {
                 PageTopBarIconButton(
-                    onClick = { menuExpanded = true },
+                    onClick = { if (selectionReady && !switching) menuExpanded = true },
                     modifier = Modifier.glassPopupAnchor(
                         anchor = menuAnchor,
                         cornerRadius = GlassTopAppBarDefaults.ButtonSize / 2,
@@ -189,41 +240,52 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
         },
         overlay = {
             GlassIconDropdownMenu(
-                show = menuExpanded && current != null && !switching,
+                show = menuExpanded && current != null && selectionReady && !switching,
                 onDismissRequest = { menuExpanded = false },
                 anchor = menuAnchor,
                 anchorContent = { Icon(menuIcon, menuLabel, tint = MiuixTheme.colorScheme.onSurface) },
-                entries = listOf(DropdownEntry(items = listOf(DropdownItem(
-                    text = stringResource(R.string.pet_abandon),
-                    onClick = {
-                        menuExpanded = false
-                        pendingAbandon = true
-                    },
-                )))),
+                entries = listOf(
+                    DropdownEntry(items = listOf(
+                        DropdownItem(
+                            text = stringResource(R.string.pet_rename),
+                            onClick = { menuExpanded = false; askForName(adopt = false) },
+                        ),
+                        DropdownItem(
+                            text = stringResource(R.string.pet_abandon),
+                            onClick = { menuExpanded = false; pendingAbandon = true },
+                        ),
+                    )),
+                ),
                 backdrop = uiGlassBackdrop(),
                 visuals = uiGlassPopupVisuals(),
                 collapseOnSelection = true,
             )
         },
     ) {
-        item {
+        item(key = "den-scene") {
             DenScene(
                 model = selected,
-                store = models,
+                sprite = selection?.atlas,
                 state = current,
                 reaction = reaction,
-                previewPaused = previewPaused,
+                previewPaused = previewPaused || !selectionReady,
                 reactionId = reactionId,
-                onPet = { if (!switching) care(CatCare.Pet) },
+                onPet = { head ->
+                    if (careAnimation == null) {
+                        care(CatCare.Pet, motion = if (head) PetMotion.Wave else PetMotion.Review)
+                    }
+                },
+                careAnimation = careAnimation,
+                onCareAnimationFinished = { if (careAnimation === it) careAnimation = null },
                 onPrevious = if (canSwitch) ({ switchPet(-1) }) else null,
                 onNext = if (canSwitch) ({ switchPet(1) }) else null,
             )
         }
-        if (modelError != 0) item {
+        if (modelError != 0) item(key = "den-error") {
             Text(stringResource(modelError), color = MiuixTheme.colorScheme.error)
         }
         if (current == null && store != null) {
-            item {
+            item(key = "den-adoption") {
                 AppCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text(stringResource(R.string.cat_den_welcome), style = MiuixTheme.textStyles.title3)
@@ -235,57 +297,25 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
                             text = stringResource(R.string.cat_den_adopt),
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.textButtonColorsPrimary(),
-                            onClick = {
-                                cat = store.adopt()
-                                rosterRevision++
-                                reaction = PetMotion.Wave
-                                careMessage = R.string.pet_care_adopted
-                                reactionId++
-                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                if (separate && show.value && expandable.value) PetIslandNotification.refresh(context)
-                            },
+                            onClick = { if (selectionReady) askForName(adopt = true) },
                         )
                     }
                 }
             }
         }
         if (current != null) {
-            item {
-                AppCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        CareLevel(stringResource(R.string.cat_den_fullness), current.fullness, Color(0xffca743f))
-                        CareLevel(stringResource(R.string.cat_den_mood), current.mood, Color(0xff67967b))
-                        CareLevel(stringResource(R.string.pet_care_energy), current.energy, Color(0xff7465b3))
-                        CareLevel(stringResource(R.string.cat_den_affection), current.affection, Color(0xffbd6483))
-                        Text(
-                            stringResource(R.string.pet_bond_progress, stringResource(current.bondLabel()), current.interactions),
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            style = MiuixTheme.textStyles.body2,
-                        )
-                        for (actions in listOf(listOf(CatCare.Feed, CatCare.Play), listOf(CatCare.Pet, CatCare.Rest))) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                actions.forEach { action ->
-                                    AppActionTextButton(
-                                        text = stringResource(action.label()),
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { care(action) },
-                                    )
-                                }
-                            }
-                        }
-                        if (careMessage != 0) {
-                            Text(
-                                stringResource(careMessage),
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                style = MiuixTheme.textStyles.body2,
-                            )
-                        }
-                    }
-                }
+            item(key = "den-status") {
+                DenStatusCard(current, careMessage)
+            }
+            item(key = "den-care") {
+                DenCareControls(
+                    state = current,
+                    enabled = selectionReady && !switching,
+                    onCare = { care(it) },
+                )
             }
         }
-        item {
+        item(key = "den-settings") {
             SectionTitle(stringResource(R.string.config))
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 PreferenceSwitch(
@@ -340,9 +370,41 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
                 }
             }
         }
-        item {
+        item(key = "den-models") {
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 SettingsActionWithArrow(stringResource(R.string.pet_model_manage), onClick = onManageModels)
+            }
+        }
+    }
+
+    WindowDialog(
+        show = showNameDialog,
+        title = stringResource(if (namingForAdoption) R.string.pet_adopt_name_title else R.string.pet_rename),
+        onDismissRequest = { showNameDialog = false },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            AppTextField(
+                value = nameInput,
+                onValueChange = { nameInput = limitPetName(it) },
+                modifier = Modifier.fillMaxWidth(),
+                label = stringResource(R.string.pet_name),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { confirmName() }),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AppActionTextButton(
+                    text = stringResource(R.string.cancel),
+                    modifier = Modifier.weight(1f),
+                    onClick = { showNameDialog = false },
+                )
+                AppActionTextButton(
+                    text = stringResource(if (namingForAdoption) R.string.cat_den_adopt else R.string.save),
+                    modifier = Modifier.weight(1f),
+                    enabled = nameInput.isNotBlank(),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = ::confirmName,
+                )
             }
         }
     }
@@ -364,58 +426,6 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
                 colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error),
                 onClick = { changePet(R.string.pet_abandon_failed) { models.abandon(id, prefs) } },
             )
-        }
-    }
-}
-
-@Composable
-internal fun PetAnimation(store: PetModelStore, id: String, motion: PetMotion, paused: Boolean, modifier: Modifier, reactionId: Int = 0) {
-    val atlas by produceState<PetAtlas?>(null, store, id) {
-        value = null
-        value = withContext(Dispatchers.IO) { store.atlas(id) }
-    }
-    val sprite = atlas ?: return
-    val paint = remember { Paint() }
-    val bounds = remember { RectF() }
-    var tick by remember(sprite, motion, paused, reactionId) { mutableStateOf(0L) }
-    val nextDelay = remember(sprite, motion, paused, reactionId) { longArrayOf(0L) }
-    LaunchedEffect(sprite, motion, paused, reactionId) {
-        if (!paused && (sprite.isAnimated(motion) || motion != PetMotion.Idle)) {
-            val start = SystemClock.uptimeMillis()
-            while (true) {
-                delay(if (motion != PetMotion.Idle && tick < 440) 32L else nextDelay[0].takeIf { it > 0 } ?: 280L)
-                tick = SystemClock.uptimeMillis() - start
-            }
-        }
-    }
-    Canvas(modifier) {
-        val width = minOf(size.width, size.height * sprite.aspect)
-        val height = width / sprite.aspect
-        val left = (size.width - width) / 2
-        val bounce = if (!paused && motion != PetMotion.Idle && tick < 440L) {
-            (kotlin.math.sin(tick / 440.0 * Math.PI) * 10.dp.toPx()).toFloat()
-        } else 0f
-        bounds.set(left, size.height - height - bounce, left + width, size.height - bounce)
-        drawIntoCanvas { nextDelay[0] = sprite.draw(it.nativeCanvas, bounds, motion, tick.takeUnless { paused }, paint) ?: 0L }
-    }
-}
-
-@Composable
-private fun CareLevel(label: String, value: Int, color: Color) {
-    val track = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, style = MiuixTheme.textStyles.body1)
-            Text(
-                stringResource(R.string.cat_den_level, value),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                style = MiuixTheme.textStyles.body2,
-            )
-        }
-        Canvas(Modifier.fillMaxWidth().height(6.dp).progressSemantics(value / 100f)) {
-            val radius = CornerRadius(size.height / 2)
-            drawRoundRect(track, cornerRadius = radius)
-            drawRoundRect(color, size = Size(size.width * value / 100f, size.height), cornerRadius = radius)
         }
     }
 }
