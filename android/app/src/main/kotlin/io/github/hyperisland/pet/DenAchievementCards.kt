@@ -36,55 +36,59 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Date
 
-private enum class DenAchievement(val title: Int, val details: Int) {
-    Adopt(R.string.pet_achievement_adopt, R.string.pet_achievement_adopt_details),
-    Bond(R.string.pet_achievement_bond, R.string.pet_achievement_bond_details),
-}
+private data class DenAchievement(val title: Int, val details: Int, val event: DenEvent? = null)
+
+private val adoptionBadge = DenAchievement(R.string.pet_achievement_adopt, R.string.pet_achievement_adopt_details)
+private val bondBadge = DenAchievement(R.string.pet_achievement_bond, R.string.pet_achievement_bond_details)
+private val denBadges = listOf(adoptionBadge, bondBadge) + DenEvent.entries.map { DenAchievement(it.badge, it.details, it) }
 
 @Composable
 internal fun DenAchievementCards(achievements: DenAchievements) {
-    var opened by rememberSaveable { mutableStateOf(DenAchievement.Adopt) }
+    var openedIndex by rememberSaveable { mutableStateOf(0) }
     var showDetails by rememberSaveable { mutableStateOf(false) }
     fun record(achievement: DenAchievement) = when (achievement) {
-        DenAchievement.Adopt -> achievements.adoption
-        DenAchievement.Bond -> achievements.bond
+        adoptionBadge -> achievements.adoption
+        bondBadge -> achievements.bond
+        else -> achievements.events[achievement.event]
     }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        DenAchievement.entries.forEach { achievement ->
-            val unlocked = record(achievement) != null
-            AppCard(
-                modifier = Modifier.weight(1f).heightIn(min = 170.dp),
-                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
-                onClick = {
-                    opened = achievement
-                    showDetails = true
-                },
-            ) {
-                Column(
-                    Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    DenAchievementBadge(achievement, unlocked)
-                    Text(
-                        stringResource(if (unlocked) achievement.title else R.string.pet_achievement_unknown),
-                        style = MiuixTheme.textStyles.title3,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        stringResource(if (unlocked) achievement.details else R.string.pet_achievement_hidden),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        textAlign = TextAlign.Center,
-                    )
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        denBadges.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { achievement ->
+                    val unlocked = record(achievement) != null
+                    AppCard(
+                        modifier = Modifier.weight(1f).heightIn(min = 170.dp),
+                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
+                        onClick = {
+                            openedIndex = denBadges.indexOf(achievement)
+                            showDetails = true
+                        },
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            val event = achievement.event
+                            if (event != null && unlocked) DenEventBadge(event) else DenAchievementBadge(achievement, unlocked)
+                            Text(
+                                stringResource(if (unlocked) achievement.title else R.string.pet_achievement_unknown),
+                                style = MiuixTheme.textStyles.title3,
+                                textAlign = TextAlign.Center,
+                            )
+                            Text(
+                                stringResource(if (unlocked) achievement.details else R.string.pet_achievement_hidden),
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                 }
             }
         }
     }
-    opened.let { achievement ->
+    denBadges[openedIndex].let { achievement ->
         val record = record(achievement)
         val context = LocalContext.current
         val missing = stringResource(if (record == null) R.string.pet_achievement_locked else R.string.pet_achievement_unrecorded)
@@ -125,7 +129,7 @@ private fun AchievementDetail(label: Int, value: String) {
 private fun DenAchievementBadge(achievement: DenAchievement, unlocked: Boolean) {
     val (light, rich) = when {
         !unlocked -> Color(0xffe3e6ed) to Color(0xff8793a9)
-        achievement == DenAchievement.Adopt -> Color(0xffffe8a2) to Color(0xffc77736)
+        achievement == adoptionBadge -> Color(0xffffe8a2) to Color(0xffc77736)
         else -> Color(0xffffe2ed) to Color(0xffbd537b)
     }
     Canvas(Modifier.size(76.dp)) {
@@ -151,7 +155,7 @@ private fun DenAchievementBadge(achievement: DenAchievement, unlocked: Boolean) 
             drawCircle(rich.copy(alpha = 0.45f), 22f, center, style = Stroke(0.8f))
             when {
                 !unlocked -> drawBadgeQuestion(rich)
-                achievement == DenAchievement.Adopt -> drawBadgeHome(rich)
+                achievement == adoptionBadge -> drawBadgeHome(rich)
                 else -> drawBadgeHeart(rich)
             }
         }

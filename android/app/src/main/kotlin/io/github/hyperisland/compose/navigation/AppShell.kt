@@ -20,11 +20,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
@@ -57,6 +60,7 @@ import io.github.hyperisland.compose.component.requiresBackdropCapture
 import io.github.hyperisland.compose.data.FlutterPrefsRepository
 import io.github.hyperisland.compose.data.InstalledApp
 import io.github.hyperisland.compose.data.channel.BatchChannelTarget
+import io.github.hyperisland.compose.data.rememberBooleanPreference
 import io.github.hyperisland.compose.data.rememberLongPreference
 import io.github.hyperisland.compose.page.AppsPage
 import io.github.hyperisland.compose.page.AboutPage
@@ -73,6 +77,7 @@ import io.github.hyperisland.compose.page.home.rememberHomeOverviewState
 import io.github.hyperisland.compose.page.onboarding.OnboardingPage
 import io.github.hyperisland.compose.page.SettingsDetail
 import io.github.hyperisland.pet.CatDenPage
+import io.github.hyperisland.pet.CatDenSettings
 import io.github.hyperisland.pet.PetModelsPage
 import io.github.hyperisland.compose.page.SettingsPage
 import io.github.hyperisland.compose.page.settings.HideBehaviorPage
@@ -143,9 +148,16 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
 import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Pet
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 
-private data class RootDestination(@StringRes val title: Int, val icon: ImageVector)
+private enum class RootDestination(@StringRes val title: Int, val icon: ImageVector) {
+    Home(R.string.nav_home, MiuixIcons.Symbol.HomeScreen.imageVector),
+    Apps(R.string.nav_apps, MiuixIcons.Symbol.GridView.imageVector),
+    Den(R.string.cat_den_title, MiuixIcons.Symbol.Pet.imageVector),
+    Settings(R.string.nav_settings, MiuixIcons.Symbol.Settings.imageVector),
+    About(R.string.about, MiuixIcons.Symbol.Info.imageVector),
+}
 
 private enum class ThemeSubpage { BlurEffects, Wallpaper }
 
@@ -156,15 +168,25 @@ internal fun HyperIslandApp(
     onPresetImportOpened: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val destinations = remember {
-        listOf(
-            RootDestination(R.string.nav_home, MiuixIcons.Symbol.HomeScreen.imageVector),
-            RootDestination(R.string.nav_apps, MiuixIcons.Symbol.GridView.imageVector),
-            RootDestination(R.string.nav_settings, MiuixIcons.Symbol.Settings.imageVector),
-            RootDestination(R.string.about, MiuixIcons.Symbol.Info.imageVector),
-        )
+    val denInBottomBar by rememberBooleanPreference(
+        prefs, CatDenSettings.SHOW_IN_BOTTOM_BAR, CatDenSettings.SHOW_IN_BOTTOM_BAR_DEFAULT,
+    )
+    val destinations = remember(denInBottomBar) {
+        RootDestination.entries.filter { it != RootDestination.Den || denInBottomBar }
     }
-    val pagerState = rememberPagerState(pageCount = { destinations.size })
+    var lastRootDestination by rememberSaveable { mutableStateOf(RootDestination.Home) }
+    // A pager must keep the same page count and content for the lifetime of its layout.
+    val pagerState = key(denInBottomBar) {
+        val initialPage = destinations.indexOf(lastRootDestination).takeIf { it >= 0 }
+            ?: destinations.indexOf(RootDestination.Settings)
+        rememberPagerState(initialPage = initialPage, pageCount = { destinations.size })
+    }
+    val pagerScope = key(denInBottomBar) { rememberCoroutineScope() }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            destinations.getOrNull(page)?.let { lastRootDestination = it }
+        }
+    }
     var appsSelectedMode by remember { mutableIntStateOf(0) }
     val homeOverviewState = rememberHomeOverviewState(prefs)
     val scope = rememberCoroutineScope()
@@ -194,6 +216,8 @@ internal fun HyperIslandApp(
     var themeSubpage by remember { mutableStateOf(ThemeSubpage.Wallpaper) }
     var themeSubpageShown by remember { mutableStateOf(false) }
     var petModelsShown by remember { mutableStateOf(false) }
+    var renderedPetModels by remember { mutableStateOf(false) }
+    var denOpensOnSettings by remember { mutableStateOf(false) }
     var extensionDetail by remember { mutableStateOf<HookExtensionDetail?>(null) }
     var extensionSubDetail by remember { mutableStateOf<ExtensionSettingsDetail?>(null) }
     // Keep the last route composed until AnimatedVisibility finishes its exit transition.
@@ -207,10 +231,24 @@ internal fun HyperIslandApp(
     val detailNavigationState = rememberPredictiveNavigationLayerState()
     val nestedNavigationState = rememberPredictiveNavigationLayerState()
     val extensionNavigationState = rememberPredictiveNavigationLayerState()
+    val rootPetModelsShown = petModelsShown && !detailShown
+    val bottomBarHidden = detailShown || rootPetModelsShown
+    val rootNavigationState = if (!detailShown && renderedPetModels) {
+        nestedNavigationState
+    } else detailNavigationState
     val bottomBarProgress = remember { Animatable(0f) }
     var bottomBarHeightPx by remember { mutableIntStateOf(0) }
     var bottomBarComposed by remember { mutableStateOf(true) }
     val density = LocalDensity.current
+
+    fun openPetModels() {
+        renderedPetModels = true
+        petModelsShown = true
+    }
+
+    LaunchedEffect(petModelsShown, nestedNavigationState.isLayerComposed) {
+        if (!petModelsShown && !nestedNavigationState.isLayerComposed) renderedPetModels = false
+    }
 
     fun openExtensionSettings(detail: ExtensionSettingsDetail) {
         renderedExtensionSubDetail = detail
@@ -228,6 +266,7 @@ internal fun HyperIslandApp(
         sceneBrightnessShown = false
         themeSubpageShown = false
         petModelsShown = false
+        denOpensOnSettings = false
         extensionDetail = null
         extensionSubDetail = null
         visibleDetail = detail
@@ -244,8 +283,8 @@ internal fun HyperIslandApp(
         val surface = MiuixTheme.colorScheme.surface
         val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
         val onSelect: (Int) -> Unit = { index ->
-            if (enabled && pagerState.targetPage != index) {
-                scope.launch { pagerState.animateScrollToPage(index) }
+            if (enabled && index in destinations.indices && pagerState.targetPage != index) {
+                pagerScope.launch { pagerState.animateScrollToPage(index) }
             }
         }
         when (navigationBarStyle) {
@@ -283,7 +322,7 @@ internal fun HyperIslandApp(
                 }
             }
             NavigationBarStyle.Os4 -> GlassNavigationBar(
-                selectedIndex = pagerState.currentPage,
+                selectedIndex = pagerState.currentPage.coerceAtMost(destinations.lastIndex),
                 onSelect = onSelect,
                 items = destinations.map { destination ->
                     GlassNavigationItem(icon = destination.icon, label = stringResource(destination.title))
@@ -295,10 +334,11 @@ internal fun HyperIslandApp(
                     .widthIn(max = 76.dp * destinations.size + GlassNavigationBarDefaults.ContentPaddingHorizontal * 2),
             )
             NavigationBarStyle.LiquidGlass -> LiquidGlassNavigationBar(
-                selectedIndex = pagerState.settledPage,
+                selectedIndex = pagerState.settledPage.coerceAtMost(destinations.lastIndex),
                 onTabSelected = onSelect,
                 items = destinations.map { destination ->
-                    NavigationItem(icon = destination.icon, label = stringResource(destination.title))
+                    val label = if (destination == RootDestination.Den) R.string.pet_den_tab_home else destination.title
+                    NavigationItem(icon = destination.icon, label = stringResource(label))
                 },
                 backdrop = backdrop,
                 blurRadius = navigationBarGlass.blurRadiusDp,
@@ -364,19 +404,19 @@ internal fun HyperIslandApp(
         batchToastPackages = null
     }
 
-    LaunchedEffect(detailShown, detailNavigationState.isBackActive) {
-        if (detailNavigationState.isBackActive) {
+    LaunchedEffect(bottomBarHidden, rootNavigationState.isBackActive) {
+        if (rootNavigationState.isBackActive) {
             bottomBarComposed = true
         } else {
-            if (!detailShown) bottomBarComposed = true
+            if (!bottomBarHidden) bottomBarComposed = true
             bottomBarProgress.animateTo(
-                if (detailShown) 1f else 0f,
+                if (bottomBarHidden) 1f else 0f,
                 tween(
-                    if (detailShown) BOTTOM_BAR_ENTER_DURATION else LAYER_EXIT_DURATION,
+                    if (bottomBarHidden) BOTTOM_BAR_ENTER_DURATION else LAYER_EXIT_DURATION,
                     easing = FastOutSlowInEasing,
                 ),
             )
-            if (detailShown) bottomBarComposed = false
+            if (bottomBarHidden) bottomBarComposed = false
         }
     }
 
@@ -426,7 +466,7 @@ internal fun HyperIslandApp(
 
     BarBlurHost(
         captureForEffects = navigationBarGlassEnabled ||
-            detailNavigationState.requiresBackdropCapture(detailShown),
+            rootNavigationState.requiresBackdropCapture(bottomBarHidden),
         captureForGlass = false,
     ) {
         Scaffold(
@@ -450,27 +490,28 @@ internal fun HyperIslandApp(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .predictiveNavigationBackground(detailNavigationState),
+                            .predictiveNavigationBackground(rootNavigationState),
                     ) {
                         CompositionLocalProvider(
                             LocalRootBottomBarPadding provides padding.calculateBottomPadding(),
                         ) {
+                            key(pagerState) {
                             HorizontalPager(
                                 state = pagerState,
                                 modifier = Modifier.fillMaxSize(),
                                 beyondViewportPageCount = 1,
                             ) { page ->
-                            when (page) {
-                                0 -> OverviewPage(
+                            when (destinations.getOrNull(page)) {
+                                RootDestination.Home -> OverviewPage(
                                     state = homeOverviewState,
                                     isActive = pagerState.settledPage == page,
                                     onOpenApps = {
                                         appsSelectedMode = 0
-                                        scope.launch { pagerState.animateScrollToPage(1) }
+                                        pagerScope.launch { pagerState.animateScrollToPage(destinations.indexOf(RootDestination.Apps)) }
                                     },
                                     onOpenToastApps = {
                                         appsSelectedMode = 1
-                                        scope.launch { pagerState.animateScrollToPage(1) }
+                                        pagerScope.launch { pagerState.animateScrollToPage(destinations.indexOf(RootDestination.Apps)) }
                                     },
                                     onOpenDonors = {
                                         batchChannelTarget = null
@@ -483,7 +524,7 @@ internal fun HyperIslandApp(
                                         detailShown = true
                                     },
                                 )
-                                1 -> AppsPage(
+                                RootDestination.Apps -> AppsPage(
                                     prefs = prefs,
                                     // targetPage 在切换动画一开始就更新，菜单能立刻收起，
                                     // 不会在新页面上多浮半段动画。
@@ -523,11 +564,21 @@ internal fun HyperIslandApp(
                                         detailShown = true
                                     },
                                 )
-                                2 -> SettingsPage(
+                                RootDestination.Settings -> SettingsPage(
                                     prefs = prefs,
                                     onOpenDetail = ::openSettingsDetail,
                                 )
-                                else -> AboutPage(
+                                RootDestination.Den -> CatDenPage(
+                                    prefs = prefs,
+                                    onBack = null,
+                                    previewPaused = pagerState.settledPage != page || detailShown || petModelsShown,
+                                    onRemoveBottomBarEntry = {
+                                        openSettingsDetail(SettingsDetail.CatDen)
+                                        denOpensOnSettings = true
+                                    },
+                                    onManageModels = ::openPetModels,
+                                )
+                                RootDestination.About -> AboutPage(
                                     isActive = pagerState.currentPage == page,
                                     isCheckingUpdate = isCheckingUpdate,
                                     onCheckUpdate = { requestUpdateCheck(showUpToDate = true) },
@@ -564,6 +615,8 @@ internal fun HyperIslandApp(
                                         detailShown = true
                                     },
                                 )
+                                null -> Unit
+                            }
                             }
                             }
                         }
@@ -675,9 +728,13 @@ internal fun HyperIslandApp(
                                     },
                                     onBack = ::closeDetail,
                                 )
-                                SettingsDetail.CatDen -> CatDenPage(prefs, ::closeDetail, previewPaused = petModelsShown) {
-                                    petModelsShown = true
-                                }
+                                SettingsDetail.CatDen -> CatDenPage(
+                                    prefs = prefs,
+                                    onBack = ::closeDetail,
+                                    previewPaused = petModelsShown,
+                                    startOnSettings = denOpensOnSettings,
+                                    onManageModels = ::openPetModels,
+                                )
                                 SettingsDetail.Other -> IslandOtherPage(prefs, ::closeDetail)
                                 SettingsDetail.References -> ReferencesPage(::closeDetail)
                                 SettingsDetail.Changelog -> ChangelogPage(::closeDetail)
@@ -781,7 +838,7 @@ internal fun HyperIslandApp(
                                         prefs = prefs,
                                         onBack = { visibleChannelEditor = null },
                                     )
-                                } else if (visibleDetail == SettingsDetail.CatDen) {
+                                } else if (renderedPetModels && (petModelsShown || !nestedDetailShown)) {
                                     PetModelsPage(prefs, onBack = { petModelsShown = false })
                                 } else if (visibleDetail == SettingsDetail.MoreIslands) {
                                     ExtensionSubDetailPage(
@@ -852,7 +909,7 @@ internal fun HyperIslandApp(
                             alpha = 1f - bottomBarProgress.value
                         },
                     ) {
-                        RootBottomBar(enabled = !detailShown)
+                        RootBottomBar(enabled = !bottomBarHidden)
                     }
                 }
             }

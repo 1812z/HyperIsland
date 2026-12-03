@@ -116,8 +116,10 @@ internal fun LiquidGlassNavigationBar(
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) return
+    val compact = items.size >= 5
     val barModifier = modifier
         .fillMaxWidth()
+        .padding(horizontal = if (compact) 12.dp else 0.dp)
         .padding(bottom = 12.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
     if (backdrop == null) {
         Box(modifier = barModifier, contentAlignment = Alignment.Center) {
@@ -148,6 +150,7 @@ internal fun LiquidGlassNavigationBar(
             blurRadius = blurRadius,
             tintStrength = tintStrength,
             enabled = enabled,
+            compact = compact,
         )
     }
 }
@@ -186,6 +189,7 @@ private fun RowScope.FloatingLiquidBarItem(
     item: NavigationItem,
     isSelected: Boolean,
     onActivate: (() -> Unit)?,
+    compact: Boolean,
 ) {
     val scale = LocalLiquidTabScale.current
     val interaction = if (onActivate != null) {
@@ -213,7 +217,7 @@ private fun RowScope.FloatingLiquidBarItem(
     }
     Column(
         modifier = Modifier
-            .defaultMinSize(minWidth = 76.dp)
+            .defaultMinSize(minWidth = if (compact) 64.dp else 76.dp)
             .then(interaction)
             .fillMaxHeight()
             .weight(1f)
@@ -228,12 +232,12 @@ private fun RowScope.FloatingLiquidBarItem(
         Icon(
             imageVector = item.icon,
             contentDescription = null,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(if (compact) 22.dp else 24.dp),
         )
         Text(
             text = item.label,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
+            fontSize = if (compact) 10.5.sp else 11.sp,
+            lineHeight = if (compact) 13.sp else 14.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -249,8 +253,12 @@ private fun FloatingLiquidBar(
     blurRadius: Dp,
     tintStrength: Float,
     enabled: Boolean,
+    compact: Boolean,
 ) {
     val tabsCount = items.size
+    val inset = 4.dp
+    val itemHeight = if (compact) 50.dp else 56.dp
+    val barWidth = if (compact) Modifier.width(64.dp * tabsCount + inset * 2) else Modifier.width(IntrinsicSize.Min)
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val pillShape = CircleShape
     val accentColor = MiuixTheme.colorScheme.primary
@@ -262,7 +270,7 @@ private fun FloatingLiquidBar(
     val animationScope = rememberCoroutineScope()
     var tabWidthPx by remember { mutableFloatStateOf(0f) }
     var totalWidthPx by remember { mutableFloatStateOf(0f) }
-    val horizontalPaddingPx = with(density) { 4.dp.toPx() }
+    val horizontalPaddingPx = with(density) { inset.toPx() }
     val offsetAnimation = remember { Animatable(0f) }
     val rubberBandPx = with(density) { 4.dp.toPx() }
     val panelOffset by remember(rubberBandPx) {
@@ -349,8 +357,7 @@ private fun FloatingLiquidBar(
     val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
 
     Box(
-        modifier = Modifier
-            .width(IntrinsicSize.Min)
+        modifier = barWidth
             .onSizeChanged { size ->
                 totalWidthPx = size.width.toFloat()
                 tabWidthPx = ((totalWidthPx - horizontalPaddingPx * 2) / tabsCount).coerceAtLeast(0f)
@@ -391,8 +398,8 @@ private fun FloatingLiquidBar(
                     onDrawFront = { drawEdgeStroke(pillShape, baseStroke, alpha = 0.75f) },
                 )
                 .then(interactiveHighlight.modifier)
-                .height(64.dp)
-                .padding(4.dp),
+                .height(itemHeight + inset * 2)
+                .padding(inset),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CompositionLocalProvider(LocalContentColor provides tabContentColor) {
@@ -400,6 +407,7 @@ private fun FloatingLiquidBar(
                     FloatingLiquidBarItem(
                         item = item,
                         isSelected = currentIndex == index,
+                        compact = compact,
                         onActivate = if (enabled) {
                             {
                                 commitSelection(index)
@@ -435,18 +443,18 @@ private fun FloatingLiquidBar(
                         onDrawSurface = { drawRect(containerColor) },
                     )
                     .then(interactiveHighlight.modifier)
-                    .height(56.dp)
-                    .padding(horizontal = 4.dp),
+                    .height(itemHeight)
+                    .padding(horizontal = inset),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                items.forEach { FloatingLiquidBarItem(it, isSelected = false, onActivate = null) }
+                items.forEach { FloatingLiquidBarItem(it, isSelected = false, onActivate = null, compact = compact) }
             }
         }
 
         if (tabWidthPx > 0f) {
             Box(
                 modifier = Modifier
-                    .padding(horizontal = 4.dp)
+                    .padding(horizontal = inset)
                     .graphicsLayer {
                         val offset = dragAnimation.value * tabWidthPx
                         translationX = if (isLeftToRight) offset + panelOffset else -offset + panelOffset
@@ -483,7 +491,7 @@ private fun FloatingLiquidBar(
                             drawEdgeStroke(pillShape, pillStroke, alpha = dragAnimation.pressProgress)
                         },
                     )
-                    .height(56.dp)
+                    .height(itemHeight)
                     .width(with(density) { tabWidthPx.toDp() }),
             )
         }

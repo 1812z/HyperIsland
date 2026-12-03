@@ -272,7 +272,13 @@ internal val ConfigSectionGroups: List<ConfigSection> = listOf(
     ConfigSection(
         id = "cat_den",
         titleRes = R.string.cat_den_title,
-        exactKeys = listOf(CatDenSettings.SHOW_ON_ISLAND, CatDenSettings.QUIET, CatDenSettings.DISPLAY_MODE, CatDenSettings.EXPANDABLE),
+        exactKeys = listOf(
+            CatDenSettings.SHOW_ON_ISLAND,
+            CatDenSettings.QUIET,
+            CatDenSettings.DISPLAY_MODE,
+            CatDenSettings.EXPANDABLE,
+            CatDenSettings.SHOW_IN_BOTTOM_BAR,
+        ),
     ),
     ConfigSection(
         id = "other",

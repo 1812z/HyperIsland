@@ -40,6 +40,7 @@ import io.github.hyperisland.R
 import io.github.hyperisland.compose.theme.LocalAppWallpaper
 import io.github.hyperisland.compose.theme.LocalTopBarGlassEnabled
 import io.github.hyperisland.compose.theme.LocalUiGlassSettings
+import io.github.hyperisland.compose.theme.UiGlassSettings
 import io.github.hyperisland.compose.theme.uiGlassMaterial
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
@@ -77,6 +78,7 @@ internal fun PageTopAppBar(
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
+    contentModifier: Modifier = Modifier,
 ) {
     // 顶栏通透模糊可单独关闭（主题 → 模糊效果调节 → 顶栏），关闭后回退为顶层色带，不采样页面内容。
     val backdrop = if (LocalTopBarGlassEnabled.current) uiGlassBackdrop() else null
@@ -86,6 +88,7 @@ internal fun PageTopAppBar(
     val band = GlassTopAppBarDefaults.bandBrush(MiuixTheme.colorScheme.surface)
     GlassTopAppBar(
         title = title,
+        contentModifier = contentModifier,
         largeTitle = largeTitle,
         subtitle = subtitle,
         isContentScrolled = scrolled.value,
@@ -184,13 +187,14 @@ private class TintBackdrop(private val color: Color) : Backdrop {
 internal fun Modifier.glassPill(
     backdrop: Backdrop?,
     cornerRadius: Dp = 999.dp,
+    settings: UiGlassSettings = LocalUiGlassSettings.current,
 ): Modifier {
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val shape = remember(cornerRadius) { GlassShape(cornerRadius, smoothing = 0f) }
     return pageControlSurface(
         backdrop = backdrop,
         shape = shape,
-        material = uiGlassMaterial(GlassMaterials.puredThinGlass(isDark)),
+        material = uiGlassMaterial(GlassMaterials.puredThinGlass(isDark), settings),
         stroke = GlassEdgeStrokes.forTheme(isDark),
         fallback = Modifier.clip(shape).background(MiuixTheme.colorScheme.surfaceContainerHigh),
     )
@@ -268,7 +272,7 @@ internal fun CollapsingPage(
 @Composable
 internal fun DetailPage(
     title: String,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     actionIcon: ImageVector? = null,
     actionDescription: String = "",
     onAction: (() -> Unit)? = null,
@@ -289,18 +293,26 @@ internal fun DetailPage(
     actions: @Composable RowScope.() -> Unit = {},
     overlay: @Composable BoxScope.() -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
+    topBarModifier: Modifier = Modifier,
     content: LazyListScope.() -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     BarBlurHost {
         Scaffold(
+            containerColor = if (LocalSharedPageWallpaper.current != null) {
+                Color.Transparent
+            } else {
+                MiuixTheme.colorScheme.surface
+            },
             topBar = {
                 PageTopAppBar(
                     title = title,
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        PageTopBarIconButton(onClick = onBack) {
-                            Icon(MiuixIcons.Symbol.Back.imageVector, stringResource(R.string.back))
+                        if (onBack != null) {
+                            PageTopBarIconButton(onClick = onBack) {
+                                Icon(MiuixIcons.Symbol.Back.imageVector, stringResource(R.string.back))
+                            }
                         }
                     },
                     actions = {
@@ -312,6 +324,7 @@ internal fun DetailPage(
                         actions()
                     },
                     bottomContent = { topBarContent(scrollBehavior) },
+                    contentModifier = topBarModifier,
                 )
             },
             floatingActionButton = floatingActionButton,

@@ -1,17 +1,33 @@
 package io.github.hyperisland.pet
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,19 +36,28 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.hyperisland.R
+import io.github.hyperisland.compose.component.AppActionButton
+import io.github.hyperisland.compose.component.LocalWallpaperCardBackdrop
+import io.github.hyperisland.compose.component.glassPill
 import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.compose.theme.LocalCardGlassSettings
 import io.github.hyperisland.compose.theme.isGlassEnabled
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -42,13 +67,16 @@ import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Next
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.LocalTime
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 internal const val DEN_FLOOR_TOP = 0.69f
-internal const val DEN_GROUND_BACK = 0.755f
-internal const val DEN_GROUND_FRONT = 0.865f
-internal const val DEN_FLOOR = (DEN_GROUND_BACK + DEN_GROUND_FRONT) / 2f
+internal const val DEN_GROUND_BACK = 0.715f
+internal const val DEN_GROUND_FRONT = 0.975f
+internal const val DEN_FLOOR = 0.81f
 
 @Composable
 internal fun DenScene(
@@ -63,52 +91,174 @@ internal fun DenScene(
     onCareAnimationFinished: (DenCareAnimation) -> Unit,
     onPrevious: (() -> Unit)?,
     onNext: (() -> Unit)?,
+    room: DenRoom,
+    viewedRoom: DenRoom,
+    destinationRoom: DenRoom?,
+    onRoomSelected: (DenRoom) -> Unit,
+    onRoomReached: (DenRoom) -> Unit,
+    encounter: DenEncounter?,
+    onEncounterDone: (DenEncounter, Boolean) -> Unit,
 ) {
     val dark = MiuixTheme.colorScheme.background.luminance() < 0.45f
     val ink = if (dark) Color(0xffffe6dd) else Color(0xff4b312d)
     val glass = isGlassEnabled(LocalCardGlassSettings.current)
     val backdrop = if (glass) rememberLayerBackdrop() else null
+    val furnitureOpening = remember(model?.id) { DenFurnitureOpening() }
     val shape = RoundedCornerShape(26.dp)
-    val hasSwitchers = onPrevious != null && onNext != null
     val minuteOfDay by produceState(localMinuteOfDay()) {
         while (true) {
             value = localMinuteOfDay()
             delay(60_000L - System.currentTimeMillis().mod(60_000L))
         }
     }
-    Box(Modifier.fillMaxWidth().height(256.dp).clip(shape)) {
-        Canvas(Modifier.matchParentSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
-            drawDenRoom(dark, minuteOfDay)
+    val selectRoom by rememberUpdatedState(onRoomSelected)
+    val arrival = remember { Animatable(0f) }
+    var previousRoom by remember { mutableStateOf(viewedRoom) }
+    LaunchedEffect(viewedRoom) {
+        val from = previousRoom
+        previousRoom = viewedRoom
+        if (from != viewedRoom) {
+            arrival.snapTo(if (viewedRoom.ordinal > from.ordinal) 1f else -1f)
+            arrival.animateTo(0f, tween(290))
         }
-        if (model != null) key(model.id) {
-            DenPetStage(
-                sprite, state, reaction, reactionId, previewPaused, onPet,
-                careAnimation = careAnimation,
-                onCareAnimationFinished = onCareAnimationFinished,
-                sidePadding = if (hasSwitchers) 55.dp else 20.dp,
-                modifier = Modifier.matchParentSize(),
-            )
+    }
+    val arriving = Modifier.graphicsLayer {
+        translationX = size.width * arrival.value
+    }
+    val canBrowse = careAnimation == null
+    val browse = if (canBrowse) Modifier.pointerInput(viewedRoom) {
+        var distance = 0f
+        detectHorizontalDragGestures(
+            onDragStart = { distance = 0f },
+            onDragEnd = {
+                if (abs(distance) >= 28.dp.toPx()) {
+                    val rooms = (abs(distance) / (size.width * 0.32f)).roundToInt().coerceAtLeast(1)
+                    val next = viewedRoom.ordinal + if (distance < 0f) rooms else -rooms
+                    selectRoom(DenRoom.entries[next.coerceIn(DenRoom.entries.indices)])
+                }
+            },
+        ) { change, delta ->
+            distance += delta
+            change.consume()
         }
-        Column(Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 18.dp, end = 20.dp)) {
-            Text(
-                state?.nickname ?: model?.name ?: stringResource(R.string.pet_model_none), color = ink,
-                style = MiuixTheme.textStyles.title3, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            if (model == null) {
-                Text(
-                    stringResource(R.string.pet_model_empty_hint),
-                    color = ink.copy(alpha = 0.86f),
-                    style = MiuixTheme.textStyles.body2,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+    } else Modifier
+    Column {
+        Box(Modifier.fillMaxWidth().height(256.dp).clip(shape).then(browse)) {
+            AnimatedContent(
+                targetState = viewedRoom,
+                modifier = Modifier.matchParentSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
+                transitionSpec = {
+                    val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    slideInHorizontally(tween(290)) { it * direction } togetherWith
+                        slideOutHorizontally(tween(290)) { -it * direction }
+                },
+                label = "den-room",
+            ) { shown ->
+                Canvas(Modifier.fillMaxWidth().height(256.dp)) {
+                    drawDenRoom(dark, minuteOfDay, shown)
+                    drawRoomFurniture(
+                        shown, dark, furnitureOpening,
+                        bowlServed = encounter?.takeIf { it.event == DenEvent.Bowl }?.accent ?: 0f,
+                        bowlHidden = careAnimation?.action == CatCare.Feed && room == shown && destinationRoom == null,
+                    )
+                }
+            }
+            if (model != null) key(model.id) {
+                DenPetStage(
+                    sprite, state, reaction, reactionId, previewPaused, onPet,
+                    careAnimation = careAnimation,
+                    onCareAnimationFinished = onCareAnimationFinished,
+                    modifier = Modifier.matchParentSize().then(arriving),
+                    room = room,
+                    viewedRoom = viewedRoom,
+                    furnitureOpening = furnitureOpening,
+                    destinationRoom = destinationRoom,
+                    onRoomReached = onRoomReached,
+                    encounter = encounter,
+                    onEncounterDone = onEncounterDone,
+                    dark = dark,
                 )
             }
+            Column(Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 18.dp, end = 20.dp)) {
+                Text(
+                    state?.nickname ?: model?.name ?: stringResource(R.string.pet_model_none), color = ink,
+                    style = MiuixTheme.textStyles.title3, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (model == null) {
+                    Text(
+                        stringResource(R.string.pet_model_empty_hint),
+                        color = ink.copy(alpha = 0.86f),
+                        style = MiuixTheme.textStyles.body2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else if (encounter != null && encounter.event.room == room && encounter.phase in 1..3) {
+                    val caption = if (encounter.phase == 3) encounter.event.badge else encounter.event.clue
+                    Text(stringResource(caption), color = ink, style = MiuixTheme.textStyles.body2,
+                        modifier = Modifier.padding(top = 4.dp).background(
+                            (if (dark) Color(0xff382b42) else Color(0xfffff5e8)).copy(alpha = 0.91f),
+                            RoundedCornerShape(10.dp),
+                        ).padding(horizontal = 8.dp, vertical = 3.dp))
+                }
+            }
+            if (onPrevious != null && onNext != null) {
+                DenIconButton(MiuixIcons.Symbol.Back.imageVector, stringResource(R.string.pet_den_previous),
+                    ink, backdrop, Modifier.align(Alignment.CenterStart).padding(start = 10.dp), onClick = onPrevious)
+                DenIconButton(MiuixIcons.Symbol.Next.imageVector, stringResource(R.string.pet_den_next),
+                    ink, backdrop, Modifier.align(Alignment.CenterEnd).padding(end = 10.dp), onClick = onNext)
+            }
         }
-        if (onPrevious != null && onNext != null) {
-            DenIconButton(MiuixIcons.Symbol.Back.imageVector, stringResource(R.string.pet_den_previous),
-                ink, backdrop, Modifier.align(Alignment.CenterStart).padding(start = 10.dp), onClick = onPrevious)
-            DenIconButton(MiuixIcons.Symbol.Next.imageVector, stringResource(R.string.pet_den_next),
-                ink, backdrop, Modifier.align(Alignment.CenterEnd).padding(end = 10.dp), onClick = onNext)
+        DenRoomPicker(viewedRoom, canBrowse, onRoomSelected)
+    }
+}
+
+@Composable
+private fun DenRoomPicker(room: DenRoom, enabled: Boolean, onRoomSelected: (DenRoom) -> Unit) {
+    val settings = LocalCardGlassSettings.current
+    val glass = isGlassEnabled(settings) && isRuntimeShaderSupported()
+    val wallpaper = LocalWallpaperCardBackdrop.current.takeIf { glass }
+    val underlay = if (glass && wallpaper == null) rememberLayerBackdrop() else null
+    val backdrop = wallpaper ?: underlay
+    val scheme = MiuixTheme.colorScheme
+    val radius = 12.dp
+    Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        if (underlay != null) {
+            Canvas(Modifier.matchParentSize().clip(RoundedCornerShape(radius)).layerBackdrop(underlay)) {
+                drawRect(Brush.horizontalGradient(listOf(
+                    scheme.surfaceContainerHigh,
+                    lerp(scheme.surfaceContainerHigh, scheme.primary, 0.15f),
+                    scheme.surfaceContainerHigh,
+                )))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            DenRoom.entries.forEach { place ->
+                val active = room == place
+                val colors = when {
+                    backdrop != null -> ButtonDefaults.buttonColors(
+                        color = if (active) scheme.primary.copy(alpha = 0.18f) else Color.Transparent,
+                        disabledColor = if (active) scheme.primary.copy(alpha = 0.08f) else Color.Transparent,
+                        contentColor = if (active) scheme.primary else scheme.onSurface,
+                    )
+                    active -> ButtonDefaults.buttonColorsPrimary()
+                    else -> null
+                }
+                val material = if (backdrop != null) Modifier.glassPill(backdrop, radius, settings) else Modifier
+                AppActionButton(
+                    onClick = { onRoomSelected(place) },
+                    modifier = Modifier.weight(1f).then(material).semantics { selected = active },
+                    enabled = enabled,
+                    colors = colors,
+                    cornerRadius = radius,
+                    minWidth = 0.dp,
+                    minHeight = 40.dp,
+                    insideMargin = PaddingValues(horizontal = 3.dp),
+                    glassEnabled = false,
+                ) {
+                    Text(stringResource(place.label), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MiuixTheme.textStyles.body2)
+                }
+            }
         }
     }
 }
@@ -148,7 +298,7 @@ private fun DenIconButton(
 
 private fun localMinuteOfDay(): Int = LocalTime.now().let { it.hour * 60 + it.minute }
 
-private fun DrawScope.drawDenRoom(dark: Boolean, minuteOfDay: Int) {
+private fun DrawScope.drawDenRoom(dark: Boolean, minuteOfDay: Int, room: DenRoom) {
     val wall = if (dark) listOf(Color(0xff2b233a), Color(0xff6d4855))
     else listOf(Color(0xffffefe1), Color(0xffefbca9))
     val floor = if (dark) listOf(Color(0xff563a48), Color(0xff352936))
@@ -182,8 +332,11 @@ private fun DrawScope.drawDenRoom(dark: Boolean, minuteOfDay: Int) {
             1.dp.toPx(),
         )
     }
-    drawDenWindow(window, Size(size.width * 0.28f, size.height * 0.36f), sky, minuteOfDay, dark)
+    if (room == DenRoom.Window) {
+        drawDenWindow(window, Size(size.width * 0.28f, size.height * 0.36f), sky, minuteOfDay, dark)
+    }
 
+    if (room != DenRoom.Living) return
     val bedTop = size.height * DEN_FLOOR - 7.dp.toPx()
     val rug = Size(size.width * 0.70f, 38.dp.toPx())
     val rugPos = Offset((size.width - rug.width) / 2, bedTop)

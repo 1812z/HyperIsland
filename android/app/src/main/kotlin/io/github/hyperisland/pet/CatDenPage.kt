@@ -1,6 +1,8 @@
 package io.github.hyperisland.pet
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +23,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -61,6 +67,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
+import java.time.LocalTime
 
 private data class DenSelection(val model: PetModel, val atlas: PetAtlas?)
 private enum class DenTab(val label: Int) {
@@ -70,12 +77,20 @@ private enum class DenTab(val label: Int) {
 }
 
 @Composable
-internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previewPaused: Boolean, onManageModels: () -> Unit) {
+internal fun CatDenPage(
+    prefs: FlutterPrefsRepository,
+    onBack: (() -> Unit)?,
+    previewPaused: Boolean,
+    startOnSettings: Boolean = false,
+    onRemoveBottomBarEntry: (() -> Unit)? = null,
+    onManageModels: () -> Unit,
+) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val id by rememberStringPreference(prefs, CatDenSettings.MODEL_ID, "")
     val models = remember(context) { PetModelStore(context) }
     val achievementStore = remember(context) { DenAchievementStore(context) }
+    val eventStore = remember(context) { DenEventStore(context) }
     var achievements by remember(achievementStore) { mutableStateOf(achievementStore.read()) }
     val selection by produceState<DenSelection?>(null, models, id) {
         // Commit the next model and its decoded sprite together. Keep the last card while this loads.
@@ -86,10 +101,18 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
     val selected = selection?.model
     val selectionReady = selected == null || selected.id == id
     val scope = rememberCoroutineScope()
-    var tab by rememberSaveable { mutableStateOf(DenTab.Home) }
+    var tab by rememberSaveable(startOnSettings) {
+        mutableStateOf(if (startOnSettings) DenTab.Settings else DenTab.Home)
+    }
     val homeList = rememberLazyListState()
     val achievementList = rememberLazyListState()
     val settingsList = rememberLazyListState()
+    var room by rememberSaveable { mutableStateOf(DenRoom.Living) }
+    var browsedRoom by remember(id) { mutableStateOf<DenRoom?>(null) }
+    var destinationRoom by remember(id) { mutableStateOf<DenRoom?>(null) }
+    var encounter by remember(id) { mutableStateOf<DenEncounter?>(null) }
+    var rolledOnOpen by rememberSaveable { mutableStateOf(false) }
+    var showDebug by rememberSaveable { mutableStateOf(false) }
     var rosterRevision by remember { mutableIntStateOf(0) }
     val roster by produceState(emptyList<PetModel>(), models, rosterRevision, previewPaused) {
         value = withContext(Dispatchers.IO) {
@@ -118,6 +141,9 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
     var reaction by remember(id) { mutableStateOf<PetMotion?>(null) }
     var reactionId by remember(id) { mutableIntStateOf(0) }
     val show = rememberBooleanPreference(prefs, CatDenSettings.SHOW_ON_ISLAND, CatDenSettings.SHOW_ON_ISLAND_DEFAULT)
+    val showInBottomBar = rememberBooleanPreference(
+        prefs, CatDenSettings.SHOW_IN_BOTTOM_BAR, CatDenSettings.SHOW_IN_BOTTOM_BAR_DEFAULT,
+    )
     val quiet = rememberBooleanPreference(prefs, CatDenSettings.QUIET, CatDenSettings.QUIET_DEFAULT)
     val mode = rememberStringPreference(prefs, CatDenSettings.DISPLAY_MODE, CatDenSettings.KEEP)
     val expandable = rememberBooleanPreference(prefs, CatDenSettings.EXPANDABLE, CatDenSettings.EXPANDABLE_DEFAULT)
@@ -137,6 +163,38 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
         onDispose { stop?.invoke() }
     }
     val adopted = cat != null
+    fun startEncounter(run: DenEncounter, debug: Boolean) {
+        val event = run.event
+        if (!adopted || selected?.id != id || selection?.atlas == null || switching) return
+        careAnimation = null
+        reaction = null
+        browsedRoom = null
+        encounter = run
+        if (debug) {
+            destinationRoom = null
+            room = event.room
+            scope.launch { homeList.animateScrollToItem(0) }
+        } else if (room != event.room) {
+            destinationRoom = event.room
+        }
+    }
+
+    LaunchedEffect(adopted, selection?.atlas, selectionReady, tab, previewPaused, switching) {
+        if (previewPaused) {
+            rolledOnOpen = false
+            return@LaunchedEffect
+        }
+        if (rolledOnOpen || showDebug || encounter != null || !selectionReady || selection?.atlas == null ||
+            tab != DenTab.Home || switching
+        ) return@LaunchedEffect
+        val state = cat ?: return@LaunchedEffect
+        delay(1_500)
+        if (!showDebug && encounter == null) {
+            rolledOnOpen = true
+            val daylight = LocalTime.now().hour in 7..17
+            eventStore.roll(state, id, daylight)?.let { startEncounter(it, debug = false) }
+        }
+    }
     LaunchedEffect(store, adopted) {
         if (store != null && adopted) {
             while (true) {
@@ -160,13 +218,20 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
     }
 
     fun care(action: CatCare, motion: PetMotion? = action.motion()) {
-        if (switching || !selectionReady || prefs.getString(CatDenSettings.MODEL_ID) != selected?.id) return
+        if (encounter != null || destinationRoom != null || switching || !selectionReady ||
+            prefs.getString(CatDenSettings.MODEL_ID) != selected?.id
+        ) return
         val result = store?.care(action) ?: return
         cat = result.state
         val success = result.feedback == PetCareFeedback.Success
         careMessage = action.message(result.feedback)
         careMessageId++
         if (success && action != CatCare.Pet) {
+            destinationRoom = when (action) {
+                CatCare.Rest -> DenRoom.Living
+                CatCare.Feed -> DenRoom.Dining
+                else -> room
+            }.takeUnless { it == room }
             careAnimation = DenCareAnimation(action)
             reaction = null
             scope.launch { homeList.animateScrollToItem(0) }
@@ -238,8 +303,53 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
 
     val current = cat
     val canSwitch = roster.any { it.id != selected?.id }
+    val headerTop = remember { floatArrayOf(0f) }
+    val tabsTop = remember { floatArrayOf(Float.POSITIVE_INFINITY) }
     DetailPage(
         title = stringResource(R.string.cat_den_title),
+        topBarModifier = Modifier.onGloballyPositioned { headerTop[0] = it.positionInRoot().y }
+            .pointerInput(Unit) {
+            var taps = 0
+            var lastTap = 0L
+            awaitEachGesture {
+                // 顶栏自带的点按识别会把 down/up 标记为已消费，这里必须忽略消费状态，
+                // 否则永远收不到标题上的十连击。
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val y = headerTop[0] + down.position.y
+                if (y >= tabsTop[0]) return@awaitEachGesture
+                // 左右两个圆形按钮和收起后的小标题同高，别把按钮点击算进标题连击。
+                val controlEdge = 56.dp.toPx()
+                if (down.position.y < 52.dp.toPx() &&
+                    (down.position.x < controlEdge || down.position.x > size.width - controlEdge)
+                ) return@awaitEachGesture
+                var distance = 0f
+                var released = false
+                var upTime = 0L
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                    distance = maxOf(distance, (change.position - down.position).getDistance())
+                    if (!change.pressed) {
+                        released = true
+                        upTime = change.uptimeMillis
+                        break
+                    }
+                }
+                if (!released || distance > viewConfiguration.touchSlop ||
+                    upTime - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+                ) return@awaitEachGesture
+                if (upTime - lastTap > 1_000) taps = 0
+                lastTap = upTime
+                if (++taps == 10) {
+                    taps = 0
+                    showDebug = !showDebug
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (showDebug) {
+                        tab = DenTab.Home
+                        scope.launch { homeList.animateScrollToItem(0) }
+                    }
+                }
+            }
+        },
         onBack = onBack,
         listState = when (tab) {
             DenTab.Home -> homeList
@@ -247,16 +357,18 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
             DenTab.Settings -> settingsList
         },
         topBarContent = {
-            PageTabRow(
-                tabs = DenTab.entries.map { stringResource(it.label) },
-                selectedIndex = tab.ordinal,
-                onSelect = {
-                    menuExpanded = false
-                    tab = DenTab.entries[it]
-                    if (tab != DenTab.Home) careAnimation = null
-                },
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-            )
+            androidx.compose.foundation.layout.Box(Modifier.onGloballyPositioned { tabsTop[0] = it.positionInRoot().y }) {
+                PageTabRow(
+                    tabs = DenTab.entries.map { stringResource(it.label) },
+                    selectedIndex = tab.ordinal,
+                    onSelect = {
+                        menuExpanded = false
+                        tab = DenTab.entries[it]
+                        if (tab != DenTab.Home) careAnimation = null
+                    },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                )
+            }
         },
         actions = {
             if (tab == DenTab.Home && current != null) {
@@ -319,6 +431,60 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
                         onCareAnimationFinished = { if (careAnimation === it) careAnimation = null },
                         onPrevious = if (canSwitch) ({ switchPet(-1) }) else null,
                         onNext = if (canSwitch) ({ switchPet(1) }) else null,
+                        room = room,
+                        viewedRoom = browsedRoom ?: room,
+                        destinationRoom = destinationRoom,
+                        onRoomSelected = { next ->
+                            if (encounter != null) {
+                                browsedRoom = next.takeUnless { it == room }
+                            } else if (careAnimation == null) {
+                                if (current != null && selectionReady && selection?.atlas != null) {
+                                    browsedRoom = next.takeUnless { it == room }
+                                    destinationRoom = browsedRoom
+                                } else {
+                                    browsedRoom = null
+                                    room = next
+                                }
+                            }
+                        },
+                        onRoomReached = { next ->
+                            room = next
+                            if (next == destinationRoom) {
+                                destinationRoom = null
+                                browsedRoom = null
+                            }
+                        },
+                        encounter = encounter,
+                        onEncounterDone = { run, discovered ->
+                            if (encounter === run && current != null && id == run.petId) {
+                                eventStore.finish(run, discovered)
+                                if (discovered) {
+                                    if (run.dailyDate != null && run.event == DenEvent.Bowl && run.progress >= 1f) {
+                                        val result = store?.care(CatCare.Feed)
+                                        if (result != null) {
+                                            cat = result.state
+                                            if (result.feedback == PetCareFeedback.Success && separate && show.value && expandable.value) {
+                                                PetIslandNotification.refresh(context)
+                                            }
+                                        }
+                                    }
+                                    achievementStore.recordEvent(run.event, current.nickname ?: selected?.name.orEmpty())
+                                }
+                                encounter = null
+                            }
+                        },
+                    )
+                }
+                if (showDebug) item(key = "den-event-debug") {
+                    DenDebugEvents(
+                        enabled = adopted && selectionReady && selection?.atlas != null && !switching,
+                        onTrigger = { event, variant, stat ->
+                            startEncounter(eventStore.encounter(event, id, variant, debugState = stat), debug = true)
+                        },
+                        onClearAchievements = {
+                            achievementStore.clear()
+                            achievements = achievementStore.read()
+                        },
                     )
                 }
                 if (modelError != 0) item(key = "den-error") {
@@ -350,7 +516,7 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
                     item(key = "den-care") {
                         DenCareControls(
                             state = current,
-                            enabled = selectionReady && !switching,
+                            enabled = selectionReady && !switching && encounter == null && destinationRoom == null,
                             onCare = { care(it) },
                         )
                     }
@@ -367,6 +533,16 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
             DenTab.Settings -> {
                 item(key = "den-settings") {
                     AppCard(modifier = Modifier.fillMaxWidth()) {
+                        PreferenceSwitch(
+                            title = stringResource(R.string.pet_den_show_in_bottom_bar),
+                            summary = null,
+                            icon = null,
+                            checked = showInBottomBar.value,
+                        ) {
+                            if (!it) onRemoveBottomBarEntry?.invoke()
+                            showInBottomBar.value = it
+                            prefs.putBoolean(CatDenSettings.SHOW_IN_BOTTOM_BAR, it)
+                        }
                         PreferenceSwitch(
                             title = stringResource(R.string.cat_den_show),
                             summary = stringResource(

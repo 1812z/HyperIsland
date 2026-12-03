@@ -73,6 +73,7 @@ internal object ConfigBackupService {
             if (value is Boolean || value is String || value is Number) {
                 values[key] = when (key) {
                     CatDenSettings.SHOW_ON_ISLAND, CatDenSettings.QUIET, CatDenSettings.EXPANDABLE,
+                    CatDenSettings.SHOW_IN_BOTTOM_BAR,
                     PREF_GLASS_EFFECTS_ENABLED, PREF_UI_GLASS_ENABLED, PREF_CARD_GLASS_ENABLED,
                     PREF_NAVIGATION_BAR_GLASS_ENABLED, IslandMediaBackgroundConfig.KEY ->
                         value as? Boolean ?: throw InvalidConfigException()

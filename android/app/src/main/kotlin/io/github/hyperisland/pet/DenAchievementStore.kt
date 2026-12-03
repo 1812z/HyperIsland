@@ -4,12 +4,25 @@ import android.content.Context
 import android.content.SharedPreferences
 
 internal data class DenAchievementRecord(val timeMillis: Long?, val petName: String?)
-internal data class DenAchievements(val adoption: DenAchievementRecord?, val bond: DenAchievementRecord?)
+internal data class DenAchievements(
+    val adoption: DenAchievementRecord?,
+    val bond: DenAchievementRecord?,
+    val events: Map<DenEvent, DenAchievementRecord>,
+)
 
 internal class DenAchievementStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("HyperIslandPetAchievements", Context.MODE_PRIVATE)
 
-    fun read() = DenAchievements(read(ADOPTION), read(BOND))
+    fun read() = DenAchievements(read(ADOPTION), read(BOND), DenEvent.entries.mapNotNull { event ->
+        read("event_${event.name}")?.let { event to it }
+    }.toMap())
+
+    fun recordEvent(event: DenEvent, name: String) = synchronized(lock) {
+        val key = "event_${event.name}"
+        if (!prefs.getBoolean(key, false)) {
+            prefs.edit().apply { unlock(key, System.currentTimeMillis(), name) }.apply()
+        }
+    }
 
     fun record(
         state: CatState,
@@ -37,6 +50,10 @@ internal class DenAchievementStore(context: Context) {
         putBoolean(key, true)
         if (time != null) putLong("${key}_time", time)
         if (name != null) putString("${key}_pet", name)
+    }
+
+    fun clear() = synchronized(lock) {
+        prefs.edit().clear().apply()
     }
 
     fun observe(onChange: () -> Unit): () -> Unit {
