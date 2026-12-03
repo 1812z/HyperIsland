@@ -240,6 +240,7 @@ internal class PetModelStore(context: Context) {
         val target = file(id)
         check(!target.exists() || target.delete())
         if (prefs.getString(CatDenSettings.MODEL_ID) == id) prefs.remove(CatDenSettings.MODEL_ID)
+        CatDenStore(app, id).abandon()
         app.deleteSharedPreferences(CatDenStore.preferencesName(id))
         (app as XposedPrefsSyncApp).removePetModel(petRemoteFile(id))
     }

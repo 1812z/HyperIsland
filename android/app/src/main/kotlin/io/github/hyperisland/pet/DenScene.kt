@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -19,6 +21,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -28,6 +31,7 @@ import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.compose.theme.LocalCardGlassSettings
 import io.github.hyperisland.compose.theme.isGlassEnabled
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -39,6 +43,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.time.LocalTime
 
 internal const val DEN_FLOOR_TOP = 0.69f
 internal const val DEN_GROUND_BACK = 0.755f
@@ -65,9 +70,15 @@ internal fun DenScene(
     val backdrop = if (glass) rememberLayerBackdrop() else null
     val shape = RoundedCornerShape(26.dp)
     val hasSwitchers = onPrevious != null && onNext != null
+    val minuteOfDay by produceState(localMinuteOfDay()) {
+        while (true) {
+            value = localMinuteOfDay()
+            delay(60_000L - System.currentTimeMillis().mod(60_000L))
+        }
+    }
     Box(Modifier.fillMaxWidth().height(256.dp).clip(shape)) {
         Canvas(Modifier.matchParentSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
-            drawDenRoom(dark)
+            drawDenRoom(dark, minuteOfDay)
         }
         if (model != null) key(model.id) {
             DenPetStage(
@@ -135,19 +146,34 @@ private fun DenIconButton(
     }
 }
 
-private fun DrawScope.drawDenRoom(dark: Boolean) {
+private fun localMinuteOfDay(): Int = LocalTime.now().let { it.hour * 60 + it.minute }
+
+private fun DrawScope.drawDenRoom(dark: Boolean, minuteOfDay: Int) {
     val wall = if (dark) listOf(Color(0xff2b233a), Color(0xff6d4855))
     else listOf(Color(0xffffefe1), Color(0xffefbca9))
     val floor = if (dark) listOf(Color(0xff563a48), Color(0xff352936))
     else listOf(Color(0xffe4ad92), Color(0xffcf917d))
     val floorTop = size.height * DEN_FLOOR_TOP
-    drawRect(Brush.verticalGradient(wall))
+    val window = Offset(size.width * 0.60f, size.height * 0.22f)
+    val sky = denSkyAt(minuteOfDay)
+    drawRect(Brush.verticalGradient(wall, endY = floorTop))
+    drawRect(Brush.radialGradient(
+        listOf(sky.horizon.copy(alpha = if (dark) 0.25f else 0.44f), Color.Transparent),
+        center = window + Offset(size.width * 0.14f, size.height * 0.16f),
+        radius = size.width * 0.45f,
+    ))
     drawRect(
         Brush.verticalGradient(floor, startY = floorTop, endY = size.height),
         topLeft = Offset(0f, floorTop),
         size = Size(size.width, size.height - floorTop),
     )
-    drawLine(wall.first().copy(alpha = 0.45f), Offset(0f, floorTop), Offset(size.width, floorTop), 3.dp.toPx())
+    drawRect(
+        color = floor.last().copy(alpha = if (dark) 0.66f else 0.36f),
+        topLeft = Offset(0f, floorTop - 4.dp.toPx()),
+        size = Size(size.width, 4.dp.toPx()),
+    )
+    drawLine(wall.first().copy(alpha = 0.60f), Offset(0f, floorTop - 4.dp.toPx()),
+        Offset(size.width, floorTop - 4.dp.toPx()), 1.dp.toPx())
     for (index in -2..2) {
         drawLine(
             floor.last().copy(alpha = 0.36f),
@@ -156,24 +182,7 @@ private fun DrawScope.drawDenRoom(dark: Boolean) {
             1.dp.toPx(),
         )
     }
-    val frame = Offset(size.width * 0.60f, size.height * 0.27f)
-    val window = Size(size.width * 0.21f, size.height * 0.31f)
-    val trim = if (dark) Color(0xffb88583) else Color(0xfffff4e6)
-    drawRoundRect(trim, frame, window, CornerRadius(12.dp.toPx()))
-    val inset = 4.dp.toPx()
-    drawRoundRect(
-        Brush.verticalGradient(if (dark) listOf(Color(0xff454469), Color(0xff746086))
-            else listOf(Color(0xfff29b8c), Color(0xffffd6a0)), startY = frame.y, endY = frame.y + window.height),
-        frame + Offset(inset, inset),
-        Size(window.width - inset * 2, window.height - inset * 2),
-        CornerRadius(8.dp.toPx()),
-    )
-    val glowCenter = frame + Offset(window.width * 0.63f, window.height * 0.37f)
-    val glow = if (dark) Color(0xffffe4bc) else Color(0xffffecba)
-    drawCircle(glow.copy(alpha = 0.25f), window.height * 0.24f, glowCenter)
-    drawCircle(glow, window.height * 0.14f, glowCenter)
-    drawLine(trim, frame + Offset(window.width * 0.43f, inset), frame + Offset(window.width * 0.43f, window.height - inset), inset / 2)
-    drawLine(trim, frame + Offset(inset, window.height * 0.63f), frame + Offset(window.width - inset, window.height * 0.63f), inset / 2)
+    drawDenWindow(window, Size(size.width * 0.28f, size.height * 0.36f), sky, minuteOfDay, dark)
 
     val bedTop = size.height * DEN_FLOOR - 7.dp.toPx()
     val rug = Size(size.width * 0.70f, 38.dp.toPx())
@@ -183,4 +192,10 @@ private fun DrawScope.drawDenRoom(dark: Boolean) {
     val inner = 5.dp.toPx()
     drawOval(if (dark) Color(0xffb47c83) else Color(0xffffe6d0),
         rugPos + Offset(inner, inner), Size(rug.width - inner * 2, rug.height - inner * 2))
+    drawOval(
+        if (dark) Color(0xffc99598) else Color(0xfffff2e3),
+        rugPos + Offset(inner * 1.6f, inner * 1.6f),
+        Size(rug.width - inner * 3.2f, rug.height - inner * 3.2f),
+        style = Stroke(1.dp.toPx()),
+    )
 }

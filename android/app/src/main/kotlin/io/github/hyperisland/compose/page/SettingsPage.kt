@@ -23,6 +23,7 @@ import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.Hide
 import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Pet
 import top.yukonga.miuix.kmp.icon.symbol.Pin
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.Theme
@@ -91,7 +92,7 @@ internal fun SettingsPage(
                 SettingsActionWithArrow(stringResource(R.string.always_on_island), MiuixIcons.Symbol.Pin.imageVector) {
                     onOpenDetail(SettingsDetail.KeepIsland)
                 }
-                SettingsActionWithArrow(stringResource(R.string.cat_den_entry)) {
+                SettingsActionWithArrow(stringResource(R.string.cat_den_title), MiuixIcons.Symbol.Pet.imageVector) {
                     onOpenDetail(SettingsDetail.CatDen)
                 }
                 SettingsActionWithArrow(stringResource(R.string.other), MiuixIcons.Symbol.More.imageVector) {

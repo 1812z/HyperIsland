@@ -69,7 +69,8 @@ internal fun limitPetName(value: String): String {
 
 /** The den's progress belongs to this installation and is kept out of presets. */
 internal class CatDenStore(context: Context, id: String) {
-    private val prefs = context.applicationContext.getSharedPreferences(preferencesName(id), Context.MODE_PRIVATE)
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences(preferencesName(id), Context.MODE_PRIVATE)
 
     fun read(now: Long = System.currentTimeMillis()): CatState? {
         val lastFed = prefs.getLong("fed_at", 0L)
@@ -109,6 +110,7 @@ internal class CatDenStore(context: Context, id: String) {
                 .putInt("affection", cat.affection)
                 .putLong("energy_at", now)
                 .apply()
+            DenAchievementStore(app).record(cat, adoptedAt = now)
         }
     }
 
@@ -123,6 +125,7 @@ internal class CatDenStore(context: Context, id: String) {
     fun isAdopted(): Boolean = prefs.getLong("fed_at", 0L) != 0L
 
     fun abandon() = synchronized(lock) {
+        read()?.let { DenAchievementStore(app).record(it) }
         prefs.edit().clear().apply()
     }
 
@@ -153,6 +156,7 @@ internal class CatDenStore(context: Context, id: String) {
         if (action.mood != 0) editor.putInt("mood", updated.mood).putLong("played_at", now)
         if (action.energy != 0 || !prefs.contains("energy_at")) editor.putInt("energy", updated.energy).putLong("energy_at", now)
         editor.apply()
+        DenAchievementStore(app).record(updated, bondedAt = now.takeIf { cat.affection < 100 && updated.affection == 100 })
         PetCareResult(read(now) ?: updated, PetCareFeedback.Success)
     }
 

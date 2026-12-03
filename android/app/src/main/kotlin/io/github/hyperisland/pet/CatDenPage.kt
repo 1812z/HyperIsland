@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -31,9 +32,9 @@ import io.github.hyperisland.compose.component.AppCard
 import io.github.hyperisland.compose.component.AppTextField
 import io.github.hyperisland.compose.component.DetailPage
 import io.github.hyperisland.compose.component.PageTopBarIconButton
+import io.github.hyperisland.compose.component.PageTabRow
 import io.github.hyperisland.compose.component.PreferenceDropdown
 import io.github.hyperisland.compose.component.PreferenceSwitch
-import io.github.hyperisland.compose.component.SectionTitle
 import io.github.hyperisland.compose.component.SettingsActionWithArrow
 import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.compose.component.uiGlassBackdrop
@@ -62,6 +63,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 private data class DenSelection(val model: PetModel, val atlas: PetAtlas?)
+private enum class DenTab(val label: Int) {
+    Home(R.string.pet_den_tab_home),
+    Achievements(R.string.pet_den_tab_achievements),
+    Settings(R.string.pet_den_tab_settings),
+}
 
 @Composable
 internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previewPaused: Boolean, onManageModels: () -> Unit) {
@@ -69,6 +75,8 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
     val haptics = LocalHapticFeedback.current
     val id by rememberStringPreference(prefs, CatDenSettings.MODEL_ID, "")
     val models = remember(context) { PetModelStore(context) }
+    val achievementStore = remember(context) { DenAchievementStore(context) }
+    var achievements by remember(achievementStore) { mutableStateOf(achievementStore.read()) }
     val selection by produceState<DenSelection?>(null, models, id) {
         // Commit the next model and its decoded sprite together. Keep the last card while this loads.
         value = if (isPetModelId(id)) withContext(Dispatchers.IO) {
@@ -78,10 +86,19 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
     val selected = selection?.model
     val selectionReady = selected == null || selected.id == id
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
+    var tab by rememberSaveable { mutableStateOf(DenTab.Home) }
+    val homeList = rememberLazyListState()
+    val achievementList = rememberLazyListState()
+    val settingsList = rememberLazyListState()
     var rosterRevision by remember { mutableIntStateOf(0) }
     val roster by produceState(emptyList<PetModel>(), models, rosterRevision, previewPaused) {
-        value = withContext(Dispatchers.IO) { models.adoptedModels() }
+        value = withContext(Dispatchers.IO) {
+            models.adoptedModels().also { adoptedModels ->
+                adoptedModels.forEach { model ->
+                    CatDenStore(context, model.id).read()?.let { achievementStore.record(it, modelName = model.name) }
+                }
+            }
+        }
     }
     var switching by remember { mutableStateOf(false) }
     var pendingAbandon by remember(id) { mutableStateOf(false) }
@@ -107,6 +124,11 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
     val separate = CatDenSettings.displayMode(mode.value) == CatDenSettings.SEPARATE
     val island = prefs.keepIslandSettings()
 
+    DisposableEffect(achievementStore) {
+        val stop = achievementStore.observe { achievements = achievementStore.read() }
+        achievements = achievementStore.read()
+        onDispose { stop() }
+    }
     DisposableEffect(store) {
         val visibleId = selected?.id
         val stop = store?.observe {
@@ -147,7 +169,7 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
         if (success && action != CatCare.Pet) {
             careAnimation = DenCareAnimation(action)
             reaction = null
-            scope.launch { listState.animateScrollToItem(0) }
+            scope.launch { homeList.animateScrollToItem(0) }
         } else if (careAnimation == null) {
             reaction = if (success || action == CatCare.Pet) motion else PetMotion.Wait
             reactionId++
@@ -219,9 +241,25 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
     DetailPage(
         title = stringResource(R.string.cat_den_title),
         onBack = onBack,
-        listState = listState,
+        listState = when (tab) {
+            DenTab.Home -> homeList
+            DenTab.Achievements -> achievementList
+            DenTab.Settings -> settingsList
+        },
+        topBarContent = {
+            PageTabRow(
+                tabs = DenTab.entries.map { stringResource(it.label) },
+                selectedIndex = tab.ordinal,
+                onSelect = {
+                    menuExpanded = false
+                    tab = DenTab.entries[it]
+                    if (tab != DenTab.Home) careAnimation = null
+                },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            )
+        },
         actions = {
-            if (current != null) {
+            if (tab == DenTab.Home && current != null) {
                 PageTopBarIconButton(
                     onClick = { if (selectionReady && !switching) menuExpanded = true },
                     modifier = Modifier.glassPopupAnchor(
@@ -240,7 +278,7 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
         },
         overlay = {
             GlassIconDropdownMenu(
-                show = menuExpanded && current != null && selectionReady && !switching,
+                show = tab == DenTab.Home && menuExpanded && current != null && selectionReady && !switching,
                 onDismissRequest = { menuExpanded = false },
                 anchor = menuAnchor,
                 anchorContent = { Icon(menuIcon, menuLabel, tint = MiuixTheme.colorScheme.onSurface) },
@@ -262,117 +300,125 @@ internal fun CatDenPage(prefs: FlutterPrefsRepository, onBack: () -> Unit, previ
             )
         },
     ) {
-        item(key = "den-scene") {
-            DenScene(
-                model = selected,
-                sprite = selection?.atlas,
-                state = current,
-                reaction = reaction,
-                previewPaused = previewPaused || !selectionReady,
-                reactionId = reactionId,
-                onPet = { head ->
-                    if (careAnimation == null) {
-                        care(CatCare.Pet, motion = if (head) PetMotion.Wave else PetMotion.Review)
-                    }
-                },
-                careAnimation = careAnimation,
-                onCareAnimationFinished = { if (careAnimation === it) careAnimation = null },
-                onPrevious = if (canSwitch) ({ switchPet(-1) }) else null,
-                onNext = if (canSwitch) ({ switchPet(1) }) else null,
-            )
-        }
-        if (modelError != 0) item(key = "den-error") {
-            Text(stringResource(modelError), color = MiuixTheme.colorScheme.error)
-        }
-        if (current == null && store != null) {
-            item(key = "den-adoption") {
-                AppCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Text(stringResource(R.string.cat_den_welcome), style = MiuixTheme.textStyles.title3)
-                        Text(
-                            stringResource(R.string.cat_den_welcome_hint),
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                        AppActionTextButton(
-                            text = stringResource(R.string.cat_den_adopt),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
-                            onClick = { if (selectionReady) askForName(adopt = true) },
-                        )
-                    }
-                }
-            }
-        }
-        if (current != null) {
-            item(key = "den-status") {
-                DenStatusCard(current, careMessage)
-            }
-            item(key = "den-care") {
-                DenCareControls(
-                    state = current,
-                    enabled = selectionReady && !switching,
-                    onCare = { care(it) },
-                )
-            }
-        }
-        item(key = "den-settings") {
-            SectionTitle(stringResource(R.string.config))
-            AppCard(modifier = Modifier.fillMaxWidth()) {
-                PreferenceSwitch(
-                    title = stringResource(R.string.cat_den_show),
-                    summary = stringResource(
-                        when {
-                            selected == null -> R.string.pet_model_empty_hint
-                            separate -> R.string.pet_display_separate_hint
-                            island.masterEnabled && island.defaultProfile.islandEnabled -> R.string.cat_den_show_hint
-                            else -> R.string.cat_den_enable_island
+        when (tab) {
+            DenTab.Home -> {
+                item(key = "den-scene") {
+                    DenScene(
+                        model = selected,
+                        sprite = selection?.atlas,
+                        state = current,
+                        reaction = reaction,
+                        previewPaused = previewPaused || !selectionReady,
+                        reactionId = reactionId,
+                        onPet = { head ->
+                            if (careAnimation == null) {
+                                care(CatCare.Pet, motion = if (head) PetMotion.Wave else PetMotion.Review)
+                            }
                         },
-                    ),
-                    icon = null,
-                    checked = show.value,
-                ) {
-                    show.value = it
-                    prefs.putBoolean(CatDenSettings.SHOW_ON_ISLAND, it)
+                        careAnimation = careAnimation,
+                        onCareAnimationFinished = { if (careAnimation === it) careAnimation = null },
+                        onPrevious = if (canSwitch) ({ switchPet(-1) }) else null,
+                        onNext = if (canSwitch) ({ switchPet(1) }) else null,
+                    )
                 }
-                PreferenceDropdown(
-                    title = stringResource(R.string.pet_display_mode),
-                    summary = null,
-                    icon = null,
-                    items = listOf(stringResource(R.string.pet_display_keep), stringResource(R.string.pet_display_separate)),
-                    selectedIndex = if (separate) 1 else 0,
-                    enabled = show.value,
-                ) { index ->
-                    val value = if (index == 1) CatDenSettings.SEPARATE else CatDenSettings.KEEP
-                    mode.value = value
-                    prefs.putString(CatDenSettings.DISPLAY_MODE, value)
+                if (modelError != 0) item(key = "den-error") {
+                    Text(stringResource(modelError), color = MiuixTheme.colorScheme.error)
                 }
-                if (separate) {
-                    PreferenceSwitch(
-                        title = stringResource(R.string.pet_display_expandable),
-                        summary = stringResource(R.string.pet_display_expandable_hint),
-                        icon = null,
-                        checked = expandable.value,
-                        enabled = show.value,
-                    ) {
-                        expandable.value = it
-                        prefs.putBoolean(CatDenSettings.EXPANDABLE, it)
+                if (current == null && store != null) {
+                    item(key = "den-adoption") {
+                        AppCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Text(stringResource(R.string.cat_den_welcome), style = MiuixTheme.textStyles.title3)
+                                Text(
+                                    stringResource(R.string.cat_den_welcome_hint),
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                                AppActionTextButton(
+                                    text = stringResource(R.string.cat_den_adopt),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                    onClick = { if (selectionReady) askForName(adopt = true) },
+                                )
+                            }
+                        }
                     }
                 }
-                PreferenceSwitch(
-                    title = stringResource(R.string.cat_den_quiet),
-                    summary = stringResource(R.string.cat_den_quiet_hint),
-                    icon = null,
-                    checked = quiet.value,
-                    enabled = show.value,
-                ) {
-                    quiet.value = it
-                    prefs.putBoolean(CatDenSettings.QUIET, it)
+                if (current != null) {
+                    item(key = "den-status") {
+                        DenStatusCard(current, careMessage)
+                    }
+                    item(key = "den-care") {
+                        DenCareControls(
+                            state = current,
+                            enabled = selectionReady && !switching,
+                            onCare = { care(it) },
+                        )
+                    }
+                }
+                item(key = "den-models") {
+                    AppCard(modifier = Modifier.fillMaxWidth()) {
+                        SettingsActionWithArrow(stringResource(R.string.pet_model_manage), onClick = onManageModels)
+                    }
                 }
             }
-        }
-        item(key = "den-models") {
-            AppCard(modifier = Modifier.fillMaxWidth()) {
-                SettingsActionWithArrow(stringResource(R.string.pet_model_manage), onClick = onManageModels)
+            DenTab.Achievements -> item(key = "den-achievements") {
+                DenAchievementCards(achievements)
+            }
+            DenTab.Settings -> {
+                item(key = "den-settings") {
+                    AppCard(modifier = Modifier.fillMaxWidth()) {
+                        PreferenceSwitch(
+                            title = stringResource(R.string.cat_den_show),
+                            summary = stringResource(
+                                when {
+                                    selected == null -> R.string.pet_model_empty_hint
+                                    separate -> R.string.pet_display_separate_hint
+                                    island.masterEnabled && island.defaultProfile.islandEnabled -> R.string.cat_den_show_hint
+                                    else -> R.string.cat_den_enable_island
+                                },
+                            ),
+                            icon = null,
+                            checked = show.value,
+                        ) {
+                            show.value = it
+                            prefs.putBoolean(CatDenSettings.SHOW_ON_ISLAND, it)
+                        }
+                        PreferenceDropdown(
+                            title = stringResource(R.string.pet_display_mode),
+                            summary = null,
+                            icon = null,
+                            items = listOf(stringResource(R.string.pet_display_keep), stringResource(R.string.pet_display_separate)),
+                            selectedIndex = if (separate) 1 else 0,
+                            enabled = show.value,
+                        ) { index ->
+                            val value = if (index == 1) CatDenSettings.SEPARATE else CatDenSettings.KEEP
+                            mode.value = value
+                            prefs.putString(CatDenSettings.DISPLAY_MODE, value)
+                        }
+                        if (separate) {
+                            PreferenceSwitch(
+                                title = stringResource(R.string.pet_display_expandable),
+                                summary = stringResource(R.string.pet_display_expandable_hint),
+                                icon = null,
+                                checked = expandable.value,
+                                enabled = show.value,
+                            ) {
+                                expandable.value = it
+                                prefs.putBoolean(CatDenSettings.EXPANDABLE, it)
+                            }
+                        }
+                        PreferenceSwitch(
+                            title = stringResource(R.string.cat_den_quiet),
+                            summary = stringResource(R.string.cat_den_quiet_hint),
+                            icon = null,
+                            checked = quiet.value,
+                            enabled = show.value,
+                        ) {
+                            quiet.value = it
+                            prefs.putBoolean(CatDenSettings.QUIET, it)
+                        }
+                    }
+                }
             }
         }
     }
