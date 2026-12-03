@@ -2,6 +2,7 @@ package io.github.hyperisland.compose.data
 
 import androidx.annotation.StringRes
 import io.github.hyperisland.R
+import io.github.hyperisland.pet.CatDenSettings
 import io.github.hyperisland.utils.PrivacyIslandOptions
 import io.github.hyperisland.compose.theme.PREF_CARD_GLASS_BLUR_RADIUS
 import io.github.hyperisland.compose.theme.PREF_GLASS_EFFECTS_ENABLED
@@ -267,6 +268,11 @@ internal val ConfigSectionGroups: List<ConfigSection> = listOf(
         titleRes = R.string.always_on_island,
         keyPrefixes = listOf("pref_keep_island_"),
         excludedKeys = setOf(PrivacyIslandOptions.ENABLED_KEY, PrivacyIslandOptions.KEY),
+    ),
+    ConfigSection(
+        id = "cat_den",
+        titleRes = R.string.cat_den_title,
+        exactKeys = listOf(CatDenSettings.SHOW_ON_ISLAND, CatDenSettings.QUIET, CatDenSettings.DISPLAY_MODE, CatDenSettings.EXPANDABLE),
     ),
     ConfigSection(
         id = "other",

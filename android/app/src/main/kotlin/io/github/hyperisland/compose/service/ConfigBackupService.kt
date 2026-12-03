@@ -22,6 +22,7 @@ import io.github.hyperisland.compose.theme.PREF_UI_GLASS_TRANSPARENCY
 import io.github.hyperisland.compose.theme.PREF_WALLPAPER_BLUR_RADIUS
 import io.github.hyperisland.compose.theme.PREF_WALLPAPER_BRIGHTNESS
 import io.github.hyperisland.compose.theme.PREF_WALLPAPER_DARK_BRIGHTNESS
+import io.github.hyperisland.pet.CatDenSettings
 import io.github.hyperisland.utils.IslandBehaviorConfig
 import io.github.hyperisland.utils.IslandMediaBackgroundConfig
 import io.github.hyperisland.utils.SoftGlassSceneBrightnessConfig
@@ -36,12 +37,14 @@ internal object ConfigBackupService {
     private const val appConfigPrefix = "pref_app_config_"
     private const val whitelistKey = "pref_generic_whitelist"
 
+    private fun isLocalPetKey(key: String) = key == CatDenSettings.ADOPTED || key == CatDenSettings.MODEL_ID
+
     fun exportJson(context: Context): String {
         val prefs = prefs(context)
         migrateLegacyPrefs(prefs)
         val settings = JSONObject()
         logicalEntries(prefs).forEach { (key, value) ->
-            if (key.startsWith("pref_") && key != "pref_ai_api_key") {
+            if (key.startsWith("pref_") && key != "pref_ai_api_key" && !isLocalPetKey(key)) {
                 settings.put(key, exportValue(value))
             }
         }
@@ -62,15 +65,18 @@ internal object ConfigBackupService {
         val settings = root.optJSONObject("settings") ?: throw InvalidConfigException()
         val values = linkedMapOf<String, Any>()
         settings.keys().forEach { key ->
+            if (isLocalPetKey(key)) return@forEach
             if (!key.startsWith("pref_") || !validPackageConfig(key, settings.opt(key))) {
                 throw InvalidConfigException()
             }
             val value = settings.opt(key)
             if (value is Boolean || value is String || value is Number) {
                 values[key] = when (key) {
+                    CatDenSettings.SHOW_ON_ISLAND, CatDenSettings.QUIET, CatDenSettings.EXPANDABLE,
                     PREF_GLASS_EFFECTS_ENABLED, PREF_UI_GLASS_ENABLED, PREF_CARD_GLASS_ENABLED,
                     PREF_NAVIGATION_BAR_GLASS_ENABLED, IslandMediaBackgroundConfig.KEY ->
                         value as? Boolean ?: throw InvalidConfigException()
+                    CatDenSettings.DISPLAY_MODE -> CatDenSettings.displayMode(value as? String ?: throw InvalidConfigException())
                     PREF_UI_GLASS_TRANSPARENCY, PREF_CARD_GLASS_TRANSPARENCY,
                     PREF_NAVIGATION_BAR_GLASS_TRANSPARENCY -> (value as? Number)?.toLong()
                         ?.coerceIn(0, MAX_UI_GLASS_TRANSPARENCY) ?: throw InvalidConfigException()

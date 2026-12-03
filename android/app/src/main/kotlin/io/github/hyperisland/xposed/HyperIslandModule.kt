@@ -52,6 +52,7 @@ import io.github.hyperisland.xposed.hook.IslandDispatcherHook
 import io.github.hyperisland.xposed.hook.SystemUI.outline.IslandOuterGlowHook
 import io.github.hyperisland.xposed.hook.IslandBurnInDebugHook
 import io.github.hyperisland.xposed.hook.IslandTextColorHook
+import io.github.hyperisland.pet.CatIslandHook
 import io.github.hyperisland.xposed.hook.KeepIslandHook
 import io.github.hyperisland.xposed.hook.MarqueeHook
 import io.github.hyperisland.xposed.hook.SettingsHomeEntryHook
@@ -153,6 +154,7 @@ class HyperIslandModule : XposedModule() {
                 IslandSwipeActionHook.init(this, param)
                 SingleIslandDispatchHook.init(this, param)
                 KeepIslandHook.init(this, param)
+                CatIslandHook.init(this, param)
                 if (ConfigManager.getBoolean("pref_wifi_tile_disconnect_only", false)) {
                     WifiTileDisconnectHook.init(this, param)
                 }

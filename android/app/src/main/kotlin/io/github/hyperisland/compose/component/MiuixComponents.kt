@@ -284,6 +284,8 @@ internal fun DetailPage(
      * 玻璃控件若跟着列表一起被录制，就会采样到自己（采样环）。顶栏在录制子树之外。
      */
     topBarContent: @Composable (ScrollBehavior) -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+    overlay: @Composable BoxScope.() -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
@@ -304,6 +306,7 @@ internal fun DetailPage(
                                 Icon(actionIcon, actionDescription)
                             }
                         }
+                        actions()
                     },
                     bottomContent = { topBarContent(scrollBehavior) },
                 )
@@ -320,6 +323,7 @@ internal fun DetailPage(
                 )
             }
         }
+        Box(modifier = Modifier.fillMaxSize(), content = overlay)
     }
 }
 
@@ -343,6 +347,7 @@ internal fun DetailGridPage(
     topBarContent: @Composable (ScrollBehavior) -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
     isRefreshing: Boolean = false,
+    floatingActionButton: @Composable () -> Unit = {},
     onRefresh: (() -> Unit)? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
     pageContent: @Composable (Int) -> LazyGridScope.() -> Unit,
@@ -365,6 +370,7 @@ internal fun DetailGridPage(
                 )
             },
             snackbarHost = snackbarHost,
+            floatingActionButton = floatingActionButton,
         ) { padding ->
             val pager: @Composable () -> Unit = {
                 HorizontalPager(

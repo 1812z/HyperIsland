@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:padding="12dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView android:id="@+id/pet_den_sprite" android:layout_width="64dp" android:layout_height="64dp"
+            android:contentDescription="@string/pet_care_pet" android:scaleType="fitCenter" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:orientation="vertical" android:paddingStart="8dp">
+            <TextView android:id="@+id/pet_den_name" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:ellipsize="end" android:maxLines="1" android:textSize="16sp" android:textStyle="bold" />
+            <TextView android:id="@+id/pet_den_status" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:ellipsize="end" android:maxLines="2" android:textSize="12sp" />
+            <TextView android:id="@+id/pet_den_feedback" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:ellipsize="end" android:lines="2" android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:id="@+id/pet_den_feed" android:layout_width="0dp" android:layout_height="wrap_content" android:minHeight="40dp"
+            android:layout_weight="1" android:gravity="center" android:text="@string/cat_den_feed" android:textStyle="bold" />
+        <TextView android:id="@+id/pet_den_play" android:layout_width="0dp" android:layout_height="wrap_content" android:minHeight="40dp"
+            android:layout_weight="1" android:gravity="center" android:text="@string/cat_den_play" android:textStyle="bold" />
+        <TextView android:id="@+id/pet_den_rest" android:layout_width="0dp" android:layout_height="wrap_content" android:minHeight="40dp"
+            android:layout_weight="1" android:gravity="center" android:text="@string/pet_care_rest" android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>

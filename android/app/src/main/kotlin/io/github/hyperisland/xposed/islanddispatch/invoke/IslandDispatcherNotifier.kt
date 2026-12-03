@@ -16,6 +16,7 @@ import io.github.d4viddf.hyperisland_kit.models.ImageTextInfoRight
 import io.github.d4viddf.hyperisland_kit.models.PicInfo
 import io.github.d4viddf.hyperisland_kit.models.TextInfo
 import io.github.hyperisland.R
+import io.github.hyperisland.pet.PET_ISLAND_NOTIFICATION_ID
 import io.github.hyperisland.utils.getAppIcon
 import io.github.hyperisland.xposed.hook.FocusNotifStatusBarIconHook
 import io.github.hyperisland.xposed.hook.MarqueeHook
@@ -152,7 +153,7 @@ internal object IslandDispatcherNotifier {
                             title = request.title,
                             narrowFont = request.showLeftNarrowFont,
                             showHighlightColor = request.showLeftHighlightColor,
-                        ),
+                        ).takeUnless { request.notifId == PET_ISLAND_NOTIFICATION_ID && request.title.isBlank() },
                     )
                 } else {
                     ImageTextInfoLeft(
@@ -262,7 +263,8 @@ internal object IslandDispatcherNotifier {
                 .setContentText(focusContent)
                 .setVisibility(visibility)
                 .setPublicVersion(publicVersion)
-                .setAutoCancel(true)
+                .setAutoCancel(!request.isOngoing)
+                .setOnlyAlertOnce(request.notificationOnlyAlertOnce)
                 .apply {
                     if (request.isOngoing) setOngoing(true)
                     request.contentIntent?.let { setContentIntent(it) }

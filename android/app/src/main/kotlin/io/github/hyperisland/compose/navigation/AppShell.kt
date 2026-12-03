@@ -72,6 +72,8 @@ import io.github.hyperisland.compose.page.home.OverviewPage
 import io.github.hyperisland.compose.page.home.rememberHomeOverviewState
 import io.github.hyperisland.compose.page.onboarding.OnboardingPage
 import io.github.hyperisland.compose.page.SettingsDetail
+import io.github.hyperisland.pet.CatDenPage
+import io.github.hyperisland.pet.PetModelsPage
 import io.github.hyperisland.compose.page.SettingsPage
 import io.github.hyperisland.compose.page.settings.HideBehaviorPage
 import io.github.hyperisland.compose.page.settings.appearance.AppearancePage
@@ -191,13 +193,14 @@ internal fun HyperIslandApp(
     var sceneBrightnessShown by remember { mutableStateOf(false) }
     var themeSubpage by remember { mutableStateOf(ThemeSubpage.Wallpaper) }
     var themeSubpageShown by remember { mutableStateOf(false) }
+    var petModelsShown by remember { mutableStateOf(false) }
     var extensionDetail by remember { mutableStateOf<HookExtensionDetail?>(null) }
     var extensionSubDetail by remember { mutableStateOf<ExtensionSettingsDetail?>(null) }
     // Keep the last route composed until AnimatedVisibility finishes its exit transition.
     var renderedExtensionSubDetail by remember { mutableStateOf<ExtensionSettingsDetail?>(null) }
     val moreIslandDetailShown = visibleDetail == SettingsDetail.MoreIslands && extensionSubDetail != null
     val nestedDetailShown = mediaShown || materialShown || sceneBrightnessShown || themeSubpageShown ||
-        moreIslandDetailShown ||
+        moreIslandDetailShown || petModelsShown ||
         visibleChannelEditor != null || (visibleChannelApp != null && batchChannelTarget != null) ||
         extensionDetail != null
     val extensionSubDetailShown = extensionSubDetail != null && !moreIslandDetailShown
@@ -224,6 +227,7 @@ internal fun HyperIslandApp(
         materialShown = false
         sceneBrightnessShown = false
         themeSubpageShown = false
+        petModelsShown = false
         extensionDetail = null
         extensionSubDetail = null
         visibleDetail = detail
@@ -355,6 +359,7 @@ internal fun HyperIslandApp(
         extensionSubDetail = null
         detailShown = false
         themeSubpageShown = false
+        petModelsShown = false
         batchChannelTarget = null
         batchToastPackages = null
     }
@@ -403,6 +408,7 @@ internal fun HyperIslandApp(
             materialShown = false
             sceneBrightnessShown = false
             themeSubpageShown = false
+            petModelsShown = false
             visibleChannelEditor = null
             if (visibleChannelApp != null) batchChannelTarget = null
             extensionDetail = null
@@ -669,6 +675,9 @@ internal fun HyperIslandApp(
                                     },
                                     onBack = ::closeDetail,
                                 )
+                                SettingsDetail.CatDen -> CatDenPage(prefs, ::closeDetail, previewPaused = petModelsShown) {
+                                    petModelsShown = true
+                                }
                                 SettingsDetail.Other -> IslandOtherPage(prefs, ::closeDetail)
                                 SettingsDetail.References -> ReferencesPage(::closeDetail)
                                 SettingsDetail.Changelog -> ChangelogPage(::closeDetail)
@@ -772,6 +781,8 @@ internal fun HyperIslandApp(
                                         prefs = prefs,
                                         onBack = { visibleChannelEditor = null },
                                     )
+                                } else if (visibleDetail == SettingsDetail.CatDen) {
+                                    PetModelsPage(prefs, onBack = { petModelsShown = false })
                                 } else if (visibleDetail == SettingsDetail.MoreIslands) {
                                     ExtensionSubDetailPage(
                                         detail = renderedExtensionSubDetail,

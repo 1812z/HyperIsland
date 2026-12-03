@@ -41,6 +41,7 @@ internal enum class SettingsDetail {
     BackupRestore,
     FilterRules,
     KeepIsland,
+    CatDen,
     MoreIslands,
     HookExtension,
     Onboarding,
@@ -89,6 +90,9 @@ internal fun SettingsPage(
                 }
                 SettingsActionWithArrow(stringResource(R.string.always_on_island), MiuixIcons.Symbol.Pin.imageVector) {
                     onOpenDetail(SettingsDetail.KeepIsland)
+                }
+                SettingsActionWithArrow(stringResource(R.string.cat_den_entry)) {
+                    onOpenDetail(SettingsDetail.CatDen)
                 }
                 SettingsActionWithArrow(stringResource(R.string.other), MiuixIcons.Symbol.More.imageVector) {
                     onOpenDetail(SettingsDetail.Other)

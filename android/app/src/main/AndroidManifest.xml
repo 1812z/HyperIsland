@@ -22,6 +22,7 @@
     <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION"/>
     <uses-permission android:name="android.permission.ACCESS_DOWNLOAD_MANAGER"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- Android 11+ 包可见性：查询所有已安装应用 -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
     <!-- MIUI/HyperOS 运行时权限：获取已安装应用列表 -->
@@ -85,6 +86,11 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity-alias>
+        <receiver android:name=".pet.PetIslandReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <service
             android:name=".screenrecorder.ScreenRecorderControlService"
             android:exported="true"

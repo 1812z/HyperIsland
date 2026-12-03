@@ -1,0 +1,18 @@
+package io.github.hyperisland.pet
+
+internal object CatDenSettings {
+    const val ADOPTED = "pref_cat_den_adopted"
+    // Selection points to installation-local files; only the display options are portable.
+    const val MODEL_ID = "pref_cat_den_model_id"
+    const val SHOW_ON_ISLAND = "pref_cat_den_show_on_island"
+    const val QUIET = "pref_cat_den_quiet"
+    const val DISPLAY_MODE = "pref_cat_den_display_mode"
+    const val EXPANDABLE = "pref_cat_den_expandable"
+    const val KEEP = "keep"
+    const val SEPARATE = "separate"
+    const val SHOW_ON_ISLAND_DEFAULT = true
+    const val QUIET_DEFAULT = false
+    const val EXPANDABLE_DEFAULT = true
+
+    fun displayMode(value: String): String = if (value == SEPARATE) SEPARATE else KEEP
+}

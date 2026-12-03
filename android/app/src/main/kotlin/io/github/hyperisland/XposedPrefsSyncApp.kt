@@ -3,9 +3,14 @@ package io.github.hyperisland
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.ParcelFileDescriptor
 import android.util.Log
+import io.github.hyperisland.compose.data.FlutterPrefsRepository
+import io.github.hyperisland.pet.CatDenSettings
+import io.github.hyperisland.pet.PetIslandNotification
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
+import java.io.InputStream
 import java.security.MessageDigest
 
 /**
@@ -30,7 +35,15 @@ class XposedPrefsSyncApp : Application(), XposedServiceHelper.OnServiceListener 
 
     private val configPrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
         syncKeyToRemote(prefs, key)
+        if (Application.getProcessName() == packageName && (key == null || key in petNotificationKeys)) {
+            PetIslandNotification.refresh(this)
+        }
     }
+
+    private val petNotificationKeys = setOf(
+        CatDenSettings.MODEL_ID, CatDenSettings.SHOW_ON_ISLAND, CatDenSettings.DISPLAY_MODE,
+        CatDenSettings.EXPANDABLE, CatDenSettings.QUIET, "pref_locale",
+    ).mapTo(hashSetOf()) { "flutter.$it" }
 
     override fun onCreate() {
         super.onCreate()
@@ -40,6 +53,11 @@ class XposedPrefsSyncApp : Application(), XposedServiceHelper.OnServiceListener 
         )
         XposedServiceHelper.registerListener(this)
         configPrefs.registerOnSharedPreferenceChangeListener(configPrefsListener)
+        if (Application.getProcessName() == packageName &&
+            FlutterPrefsRepository(this).getString(CatDenSettings.DISPLAY_MODE) == CatDenSettings.SEPARATE
+        ) {
+            PetIslandNotification.refresh(this)
+        }
     }
 
     override fun onTerminate() {
@@ -104,6 +122,20 @@ class XposedPrefsSyncApp : Application(), XposedServiceHelper.OnServiceListener 
     fun requestScope(packages: List<String>) {
         val service = xposedService ?: throw IllegalStateException("XposedService is not ready")
         requestScope(service, packages) {}
+    }
+
+    internal fun publishPetModel(name: String, input: InputStream) {
+        val service = xposedService ?: error("XposedService is not ready")
+        ParcelFileDescriptor.AutoCloseOutputStream(service.openRemoteFile(name)).use { output ->
+            output.channel.position(0)
+            val size = input.copyTo(output)
+            output.channel.truncate(size)
+        }
+    }
+
+    internal fun removePetModel(name: String) {
+        runCatching { xposedService?.deleteRemoteFile(name) }
+            .onFailure { Log.w(TAG, "Could not remove remote pet model", it) }
     }
 
     fun requestScope(
