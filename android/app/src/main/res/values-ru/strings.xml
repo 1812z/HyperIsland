@@ -665,6 +665,9 @@
     <string name="hide_behavior_notification_center_summary">Действует при открытии панели уведомлений, в том числе с экрана блокировки.</string>
     <string name="hide_behavior_foreground_app">Скрывать остров активного приложения</string>
     <string name="hide_behavior_foreground_app_summary">Скрывать собственный Остров приложения, когда оно находится на переднем плане</string>
+    <string name="hide_behavior_lockscreen_expand_section">Разворачивание на экране блокировки</string>
+    <string name="hide_behavior_lockscreen_auto_expand">Разрешить автоматическое разворачивание на экране блокировки</string>
+    <string name="hide_behavior_lockscreen_auto_expand_summary">Разрешает поддерживаемым островам автоматически разворачиваться при включённом экране блокировки</string>
     <string name="open_onboarding">Открыть онбординг</string>
     <string name="open_onboarding_summary">Просмотреть приветствие и процесс быстрого старта</string>
     <string name="hide_desktop_icon">Скрыть иконку на рабочем столе</string>

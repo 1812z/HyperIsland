@@ -24,11 +24,17 @@ object TempHiddenBehaviorHook : BaseHook() {
     private val invokingWithFilteredArgs = ThreadLocal.withInitial { false }
 
     private var appContext: Context? = null
+    private var customizeHiding = false
 
     override fun getTag() = TAG
 
     override fun onInit(module: XposedModule, param: PackageLoadedParam) {
-        hookApplicationOnCreate(module, param)
+        customizeHiding = ConfigManager.getBoolean("pref_temp_hide_behavior_enabled", false)
+        if (customizeHiding) hookApplicationOnCreate(module, param)
+        runCatching { LockscreenNotificationShade.install(module, param.defaultClassLoader) }
+            .onFailure { logFailureOnce(module, "lockscreen-notification-shade") {
+                "host lockscreen shade state unavailable: ${it.message}"
+            } }
         hookClasses(module, param.defaultClassLoader)
         io.github.hyperisland.xposed.utils.HookUtils.hookDynamicClassLoaders(
             module,
@@ -67,12 +73,16 @@ object TempHiddenBehaviorHook : BaseHook() {
         val clazz = runCatching { classLoader.loadClass(WINDOW_VIEW_CONTROLLER_CLASS) }.getOrNull()
             ?: return false
         var count = 0
-        hookStatusBarAppearance(module, clazz) { count++ }
-        hookBooleanMethod(module, clazz, "screenPinningActive", HideBehavior.SCREEN_PINNING) { count++ }
-        hookCanEnterAppState(module, clazz) { count++ }
-        runCatching { TempHideSceneHook(clazz).install(module) }
-            .onSuccess { count += it }
-            .onFailure { logError(module, "scene hide hooks unavailable: ${it.message}") }
+        if (customizeHiding) {
+            hookStatusBarAppearance(module, clazz) { count++ }
+            hookBooleanMethod(module, clazz, "screenPinningActive", HideBehavior.SCREEN_PINNING) { count++ }
+            hookCanEnterAppState(module, clazz) { count++ }
+        }
+        runCatching {
+            val scenes = TempHideSceneHook(clazz)
+            count += scenes.install(module, customizeHiding)
+            if (customizeHiding) count += scenes.installAutoExpandWithHiding(module)
+        }.onFailure { logError(module, "scene hooks unavailable: ${it.message}") }
         log(module) { "hooked windowViewController temp hide methods=$count" }
         return count > 0
     }

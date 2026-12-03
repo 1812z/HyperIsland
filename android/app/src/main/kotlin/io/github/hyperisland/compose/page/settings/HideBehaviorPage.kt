@@ -17,7 +17,9 @@ import io.github.hyperisland.compose.component.PreferenceSwitch
 import io.github.hyperisland.compose.component.SectionTitle
 import io.github.hyperisland.compose.data.FlutterPrefsRepository
 import io.github.hyperisland.compose.data.rememberBooleanPreference
+import io.github.hyperisland.xposed.hook.PREF_ALLOW_LOCKSCREEN_AUTO_EXPAND
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
@@ -40,6 +42,7 @@ internal fun HideBehaviorPage(prefs: FlutterPrefsRepository, onBack: () -> Unit)
     val screenLockedState = rememberBooleanPreference(prefs, KEY_SCREEN_LOCKED, true)
     val notificationCenterState = rememberBooleanPreference(prefs, KEY_NOTIFICATION_CENTER, true)
     val foregroundAppState = rememberBooleanPreference(prefs, KEY_FOREGROUND_APP, true)
+    val lockscreenAutoExpand = rememberBooleanPreference(prefs, PREF_ALLOW_LOCKSCREEN_AUTO_EXPAND, false)
     val master by masterState
     val snackbarState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -122,6 +125,24 @@ internal fun HideBehaviorPage(prefs: FlutterPrefsRepository, onBack: () -> Unit)
                     foregroundAppState.value,
                     master,
                 ) { foregroundAppState.value = it; prefs.putBoolean(KEY_FOREGROUND_APP, it) }
+            }
+        }
+        item {
+            SectionTitle(stringResource(R.string.hide_behavior_lockscreen_expand_section))
+            AppCard(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.secondaryContainer),
+            ) {
+                PreferenceSwitch(
+                    title = stringResource(R.string.hide_behavior_lockscreen_auto_expand),
+                    summary = stringResource(R.string.hide_behavior_lockscreen_auto_expand_summary),
+                    icon = MiuixIcons.Symbol.Lock.imageVector,
+                    checked = lockscreenAutoExpand.value,
+                ) {
+                    lockscreenAutoExpand.value = it
+                    prefs.putBoolean(PREF_ALLOW_LOCKSCREEN_AUTO_EXPAND, it)
+                    if (!master && it) scope.launch { snackbarState.showSnackbar(restartMessage) }
+                }
             }
         }
     }

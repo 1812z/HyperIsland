@@ -498,6 +498,9 @@
     <string name="hide_behavior_description">Ative uma opção para permitir que o sistema oculte temporariamente a Super Ilha nessa situação. Desative para impedir o ocultamento causado por ela.</string>
     <string name="hide_behavior_foreground_app">Ocultar a ilha do app em primeiro plano</string>
     <string name="hide_behavior_foreground_app_summary">Ocultar a própria Ilha do aplicativo enquanto ele estiver em primeiro plano</string>
+    <string name="hide_behavior_lockscreen_expand_section">Expansão na tela de bloqueio</string>
+    <string name="hide_behavior_lockscreen_auto_expand">Permitir expansão automática na tela de bloqueio</string>
+    <string name="hide_behavior_lockscreen_auto_expand_summary">Permite a expansão automática de ilhas compatíveis quando a tela de bloqueio está acesa</string>
     <string name="hide_behavior_fullscreen">Ocultar em tela cheia</string>
     <string name="hide_behavior_fullscreen_summary">Ocultar a Ilha quando a barra de status desaparecer ou o modo imersivo estiver ativo</string>
     <string name="hide_behavior_landscape_disable">Permitir ocultação em tela cheia no modo paisagem</string>

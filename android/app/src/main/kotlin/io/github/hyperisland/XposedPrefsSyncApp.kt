@@ -511,6 +511,7 @@ class XposedPrefsSyncApp : Application(), XposedServiceHelper.OnServiceListener 
             "pref_temp_hide_fullscreen",
             "pref_temp_hide_fullscreen_landscape_disable",
             "pref_temp_hide_screen_locked",
+            "pref_temp_hide_allow_lockscreen_auto_expand",
             "pref_temp_hide_notification_center",
             "pref_temp_hide_foreground_app",
             "pref_screenshot_temp_hide",

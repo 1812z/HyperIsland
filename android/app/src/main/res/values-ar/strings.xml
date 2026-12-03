@@ -503,6 +503,9 @@
     <string name="hide_behavior_description">فعّل الخيار للسماح للنظام بإخفاء الجزيرة الفائقة مؤقتًا في هذه الحالة. أوقفه لمنع الإخفاء الذي تسببه هذه الحالة.</string>
     <string name="hide_behavior_foreground_app">إخفاء جزيرة التطبيق في المقدمة</string>
     <string name="hide_behavior_foreground_app_summary">أخفِ أيلاند التطبيق نفسه وهو في المقدمة</string>
+    <string name="hide_behavior_lockscreen_expand_section">التوسيع على شاشة القفل</string>
+    <string name="hide_behavior_lockscreen_auto_expand">السماح بالتوسيع التلقائي على شاشة القفل</string>
+    <string name="hide_behavior_lockscreen_auto_expand_summary">يسمح بتوسيع الجزر التي تدعم ذلك تلقائيًا عندما تكون شاشة القفل مضاءة</string>
     <string name="hide_behavior_fullscreen">إخفاء الجزيرة في وضع ملء الشاشة</string>
     <string name="hide_behavior_fullscreen_summary">أخفِ الجزيرة عند شريط الحالة يختفي أو يبقى في وضع ملء الشاشة الغامر</string>
     <string name="hide_behavior_landscape_disable">السماح بالإخفاء في وضع ملء الشاشة أفقيًا</string>

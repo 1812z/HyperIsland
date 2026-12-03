@@ -665,6 +665,9 @@
     <string name="hide_behavior_notification_center_summary">ロック画面を含め、通知パネルを引き下げるときに適用されます。</string>
     <string name="hide_behavior_foreground_app">前面アプリ自身のアイランドを非表示</string>
     <string name="hide_behavior_foreground_app_summary">アプリがフォアグラウンドのとき、そのアプリ自身のアイランドを非表示にします</string>
+    <string name="hide_behavior_lockscreen_expand_section">ロック画面での展開</string>
+    <string name="hide_behavior_lockscreen_auto_expand">ロック画面で自動展開を許可</string>
+    <string name="hide_behavior_lockscreen_auto_expand_summary">画面点灯中のロック画面で、対応するアイランドの自動展開を許可します</string>
     <string name="open_onboarding">初期ガイドを開く</string>
     <string name="open_onboarding_summary">ようこそ画面とクイックスタートをもう一度確認します</string>
     <string name="hide_desktop_icon">デスクトップアイコンを非表示にする</string>

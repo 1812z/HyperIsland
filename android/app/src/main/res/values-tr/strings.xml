@@ -665,6 +665,9 @@
     <string name="hide_behavior_notification_center_summary">Bildirim paneli aşağı çekildiğinde, kilit ekranı dahil, uygulanır.</string>
     <string name="hide_behavior_foreground_app">Öndeki uygulamanın kendi adasını gizle</string>
     <string name="hide_behavior_foreground_app_summary">Uygulama ön plandayken kendi adasını gizler</string>
+    <string name="hide_behavior_lockscreen_expand_section">Kilit ekranında genişletme</string>
+    <string name="hide_behavior_lockscreen_auto_expand">Kilit ekranında otomatik genişletmeye izin ver</string>
+    <string name="hide_behavior_lockscreen_auto_expand_summary">Kilit ekranı açıkken desteklenen adalar otomatik olarak genişleyebilir</string>
     <string name="open_onboarding">İlk kurulumu aç</string>
     <string name="open_onboarding_summary">Karşılama ve hızlı başlangıç akışını tekrar göster</string>
     <string name="hide_desktop_icon">Masaüstü simgesini gizle</string>

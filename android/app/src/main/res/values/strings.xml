@@ -701,6 +701,9 @@
     <string name="hide_behavior_notification_center_summary">Applies when you pull down the notification shade, including from the lock screen.</string>
     <string name="hide_behavior_foreground_app">Hide for the foreground app</string>
     <string name="hide_behavior_foreground_app_summary">Hide the app\'s own island while it is in the foreground</string>
+    <string name="hide_behavior_lockscreen_expand_section">Lock screen expansion</string>
+    <string name="hide_behavior_lockscreen_auto_expand">Allow automatic expansion on the lock screen</string>
+    <string name="hide_behavior_lockscreen_auto_expand_summary">Expand supported islands automatically while the lock screen is lit</string>
     <string name="open_onboarding">Open onboarding</string>
     <string name="open_onboarding_summary">Review the welcome and quick start flow</string>
     <string name="hide_desktop_icon">Hide Desktop Icon</string>
