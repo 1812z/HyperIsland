@@ -158,6 +158,7 @@ internal fun DenScene(
                     drawDenRoom(dark, minuteOfDay, shown)
                     drawRoomFurniture(
                         shown, dark, furnitureOpening,
+                        drawBox = sprite == null || room != viewedRoom || shown != viewedRoom,
                         bowlServed = encounter?.takeIf { it.event == DenEvent.Bowl }?.accent ?: 0f,
                         bowlHidden = careAnimation?.action == CatCare.Feed && room == shown && destinationRoom == null,
                     )
@@ -192,7 +193,7 @@ internal fun DenScene(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                } else if (encounter != null && encounter.event.room == room && encounter.phase in 1..3) {
+                } else if (encounter != null && encounter.event.room == room && room == viewedRoom && encounter.phase in 1..3) {
                     val caption = if (encounter.phase == 3) encounter.event.badge else encounter.event.clue
                     Text(stringResource(caption), color = ink, style = MiuixTheme.textStyles.body2,
                         modifier = Modifier.padding(top = 4.dp).background(

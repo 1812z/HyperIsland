@@ -2,6 +2,7 @@ package io.github.hyperisland.pet
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -309,47 +310,47 @@ internal fun CatDenPage(
         title = stringResource(R.string.cat_den_title),
         topBarModifier = Modifier.onGloballyPositioned { headerTop[0] = it.positionInRoot().y }
             .pointerInput(Unit) {
-            var taps = 0
-            var lastTap = 0L
-            awaitEachGesture {
-                // 顶栏自带的点按识别会把 down/up 标记为已消费，这里必须忽略消费状态，
-                // 否则永远收不到标题上的十连击。
-                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                val y = headerTop[0] + down.position.y
-                if (y >= tabsTop[0]) return@awaitEachGesture
-                // 左右两个圆形按钮和收起后的小标题同高，别把按钮点击算进标题连击。
-                val controlEdge = 56.dp.toPx()
-                if (down.position.y < 52.dp.toPx() &&
-                    (down.position.x < controlEdge || down.position.x > size.width - controlEdge)
-                ) return@awaitEachGesture
-                var distance = 0f
-                var released = false
-                var upTime = 0L
-                while (true) {
-                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                    distance = maxOf(distance, (change.position - down.position).getDistance())
-                    if (!change.pressed) {
-                        released = true
-                        upTime = change.uptimeMillis
-                        break
+                var taps = 0
+                var lastTap = 0L
+                awaitEachGesture {
+                    // 顶栏自带的点按识别会把 down/up 标记为已消费，这里必须忽略消费状态，
+                    // 否则永远收不到标题上的十连击。
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val y = headerTop[0] + down.position.y
+                    if (y >= tabsTop[0]) return@awaitEachGesture
+                    // 左右两个圆形按钮和收起后的小标题同高，别把按钮点击算进标题连击。
+                    val controlEdge = 56.dp.toPx()
+                    if (down.position.y < 52.dp.toPx() &&
+                        (down.position.x < controlEdge || down.position.x > size.width - controlEdge)
+                    ) return@awaitEachGesture
+                    var distance = 0f
+                    var released = false
+                    var upTime = 0L
+                    while (true) {
+                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                        distance = maxOf(distance, (change.position - down.position).getDistance())
+                        if (!change.pressed) {
+                            released = true
+                            upTime = change.uptimeMillis
+                            break
+                        }
+                    }
+                    if (!released || distance > viewConfiguration.touchSlop ||
+                        upTime - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+                    ) return@awaitEachGesture
+                    if (upTime - lastTap > 1_000) taps = 0
+                    lastTap = upTime
+                    if (++taps == 10) {
+                        taps = 0
+                        showDebug = !showDebug
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (showDebug) {
+                            tab = DenTab.Home
+                            scope.launch { homeList.animateScrollToItem(0) }
+                        }
                     }
                 }
-                if (!released || distance > viewConfiguration.touchSlop ||
-                    upTime - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
-                ) return@awaitEachGesture
-                if (upTime - lastTap > 1_000) taps = 0
-                lastTap = upTime
-                if (++taps == 10) {
-                    taps = 0
-                    showDebug = !showDebug
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    if (showDebug) {
-                        tab = DenTab.Home
-                        scope.launch { homeList.animateScrollToItem(0) }
-                    }
-                }
-            }
-        },
+            },
         onBack = onBack,
         listState = when (tab) {
             DenTab.Home -> homeList
@@ -357,7 +358,7 @@ internal fun CatDenPage(
             DenTab.Settings -> settingsList
         },
         topBarContent = {
-            androidx.compose.foundation.layout.Box(Modifier.onGloballyPositioned { tabsTop[0] = it.positionInRoot().y }) {
+            Box(Modifier.onGloballyPositioned { tabsTop[0] = it.positionInRoot().y }) {
                 PageTabRow(
                     tabs = DenTab.entries.map { stringResource(it.label) },
                     selectedIndex = tab.ordinal,

@@ -237,6 +237,8 @@ internal fun DenPetStage(
                 val cueHit = when {
                     encounter.event == DenEvent.Box -> actor.boxBounds.contains(point)
                     encounter.event == DenEvent.Curtain -> actor.curtainBounds.contains(point)
+                    encounter.event == DenEvent.Moth -> abs(point.x / size.width - encounter.x) < 0.15f &&
+                        abs(point.y / size.height - encounter.y) < 0.15f
                     encounter.event == DenEvent.Door -> DenFurniture.Door.contains(point, size.width.toFloat(), size.height.toFloat())
                     encounter.event == DenEvent.Mat -> DenFurniture.Mat.contains(point, size.width.toFloat(), size.height.toFloat())
                     else -> {
@@ -247,6 +249,9 @@ internal fun DenPetStage(
                 val petHit = actor.hitsVisiblePet(point)
                 val swipe = cueHit && (encounter.event == DenEvent.Spill || encounter.event == DenEvent.Mat || encounter.event == DenEvent.Box)
                 if (!cueHit && !petHit) return@awaitEachGesture
+                if (encounter.event == DenEvent.Spill) {
+                    encounter.previousWipeSection = -1
+                }
                 var distance = 0f
                 var lastPosition = point
                 while (true) {
@@ -258,9 +263,20 @@ internal fun DenPetStage(
                         if (encounter.event == DenEvent.Spill && encounter.acceptingInput) {
                             val delta = change.position - Offset(size.width * encounter.x, size.height * encounter.y)
                             if (abs(delta.x) < 52.dp.toPx() && abs(delta.y) < 26.dp.toPx()) {
-                                encounter.progress = (encounter.progress +
-                                    (change.position - lastPosition).getDistance() / 130.dp.toPx()).coerceAtMost(1f)
-                                if (encounter.progress >= 1f) encounter.input.trySend(DenEventInput.Swipe)
+                                val sectionWidth = 15.dp.toPx()
+                                val section = ((delta.x + 46.dp.toPx()) / sectionWidth).toInt().coerceIn(0, 4)
+                                val previous = encounter.previousWipeSection.takeIf { it >= 0 } ?: section
+                                for (strip in minOf(previous, section)..maxOf(previous, section)) {
+                                    encounter.wipedSections = encounter.wipedSections or (1L shl strip)
+                                }
+                                encounter.previousWipeSection = section
+                                encounter.wipeDistance += (change.position - lastPosition).getDistance()
+                                if (encounter.wipedSections.countOneBits() == 5 &&
+                                    encounter.wipeDistance >= 65.dp.toPx()
+                                ) {
+                                    encounter.progress = 1f
+                                    encounter.input.trySend(DenEventInput.Swipe)
+                                }
                             }
                         }
                     }
@@ -387,6 +403,11 @@ internal fun DenPetStage(
         }
         val activeEvent = encounter?.takeIf { it.event.room == room && it.phase > 0 }
         if (activeEvent != null) drawDenEncounterGround(activeEvent)
+        val boxInFront = room == DenRoom.Living && !actor.held && actor.perch == null &&
+            floor < size.height * DenFurniture.Box.y
+        if (room == DenRoom.Living) {
+            drawDenBox(furnitureOpening.amount(DenFurniture.Box), drawFront = !boxInFront)
+        }
         if (!actor.held && actor.doorOffset in -0.25f..0.25f) drawOval(
             Color(0xff482d35).copy(alpha = 0.19f / (1f + actor.lift)),
             topLeft = Offset(left + width * 0.16f, floor - 4.dp.toPx()),
@@ -417,8 +438,8 @@ internal fun DenPetStage(
         // 前景遮挡层：家具画在宠物之上，靠形状真实挡住身体，不做任何“消失/裁剪”动画。
         if (room == DenRoom.Living) {
             actor.boxBounds = denBoxBounds()
-            if (!actor.held && actor.perch == null && floor < size.height * DenFurniture.Box.y) {
-                drawDenBox(furnitureOpening.amount(DenFurniture.Box))
+            if (boxInFront) {
+                drawDenBox(furnitureOpening.amount(DenFurniture.Box), frontOnly = true)
             }
         } else {
             actor.boxBounds = Rect.Zero
@@ -431,11 +452,9 @@ internal fun DenPetStage(
         } else {
             actor.curtainBounds = Rect.Zero
         }
-        if (activeEvent?.event == DenEvent.Thunder && activeEvent.phase == 2) {
+        if (activeEvent?.event == DenEvent.Thunder && activeEvent.phase in 2..3 &&
+            actor.bounds.centerX() < size.width * 0.47f) {
             drawDenWindowPlant(dark)
-        }
-        if (activeEvent?.event == DenEvent.Sofa && activeEvent.phase in 1..2) {
-            drawDenSofaSkirt(dark)
         }
         if (groundedProp != null && propInFront) {
             drawDenProp(groundedProp, propCenter, actor.propLift, actor.portions, tick)
@@ -609,7 +628,8 @@ internal class DenPetActor(internal val opening: DenFurnitureOpening) {
             } else {
                 val behind = if (furniture == DenFurniture.Door) furniture.x - 0.10f else furniture.x
                 // 纸箱已经挪到地板前沿，猫要站到箱子后面，下半身才会被箱体挡住。
-                moveTo(stagePosition(behind), if (furniture == DenFurniture.Box) 0.86f else 0f)
+                if (furniture == DenFurniture.Box) standBehindBox()
+                else moveTo(stagePosition(behind), 0f)
                 perform(PetMotion.Review)
                 delay(650)
                 animate(opening.fraction, 1f, animationSpec = tween(800)) { value, _ -> opening.fraction = value }
@@ -714,8 +734,8 @@ internal class DenPetActor(internal val opening: DenFurnitureOpening) {
         val farSide = if (position < 0.5f) 0.88f else 0.12f
         when (action) {
             CatCare.Feed -> {
-                propX = stagePosition(0.78f)
-                propDepth = 0.69f
+                propX = stagePosition(DenFurniture.Bowl.x)
+                propDepth = groundDepth(sceneHeight * DenFurniture.Bowl.y)
                 val bowl = Offset(stageX(propX), stageY(propDepth))
                 portions = 4
                 prop = DenProp.Bowl
@@ -815,6 +835,11 @@ internal class DenPetActor(internal val opening: DenFurnitureOpening) {
                 depth = startDepth + (targetDepth - startDepth) * progress
             }
         }
+    }
+
+    suspend fun standBehindBox() {
+        val box = DenFurniture.Box
+        moveTo(stagePosition(box.x), groundDepth(sceneHeight * (box.y - 0.012f)))
     }
 
     suspend fun jumpTo(x: Float, y: Float) {

@@ -53,9 +53,15 @@ internal object SpillEvent : DenEventBehavior {
                 cubicTo(point.x + 23 * u, point.y + 15 * u, point.x - 21 * u, point.y + 9 * u, point.x - 42 * u, point.y + 3 * u)
                 close()
             }
-            clipRect(left = (point.x - 46 * u + 82 * u * run.progress).coerceIn(0f, size.width)) {
-                drawPath(puddle, Brush.verticalGradient(listOf(Color(0xffbadbe9), Color(0xff6b9cb8)),
-                    startY = point.y - 11 * u, endY = point.y + 13 * u), alpha = 0.85f)
+            val water = Brush.verticalGradient(listOf(Color(0xffbadbe9), Color(0xff6b9cb8)),
+                startY = point.y - 11 * u, endY = point.y + 13 * u)
+            repeat(5) { strip ->
+                val left = (point.x + (-46 + strip * 15) * u).coerceIn(0f, size.width)
+                val right = (point.x + (if (strip == 4) 31 else -31 + strip * 15) * u)
+                    .coerceIn(left, size.width)
+                if (run.wipedSections and (1L shl strip) == 0L) {
+                    clipRect(left = left, right = right) { drawPath(puddle, water, alpha = 0.85f) }
+                }
             }
         }
         repeat(run.accent.toInt()) { step ->

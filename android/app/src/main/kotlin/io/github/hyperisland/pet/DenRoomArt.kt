@@ -118,6 +118,7 @@ internal fun DrawScope.drawRoomFurniture(
     room: DenRoom,
     dark: Boolean,
     opening: DenFurnitureOpening,
+    drawBox: Boolean,
     bowlServed: Float,
     bowlHidden: Boolean,
 ) {
@@ -141,7 +142,7 @@ internal fun DrawScope.drawRoomFurniture(
             box(wood, 0.43f, 0.68f, 0.025f, 0.05f)
             box(wood, 0.82f, 0.68f, 0.025f, 0.05f)
             drawDenSofaSkirt(dark)
-            drawDenBox(opening.amount(DenFurniture.Box))
+            if (drawBox) drawDenBox(opening.amount(DenFurniture.Box))
         }
         DenRoom.Dining -> {
             box(wood, 0.49f, 0.48f, 0.37f, 0.06f)
@@ -183,31 +184,49 @@ internal fun DrawScope.denBoxBounds(): Rect {
     val center = Offset(size.width * DenFurniture.Box.x, size.height * DenFurniture.Box.y)
     return Rect(
         center.x - halfWidth - pad,
-        center.y - depth * 1.35f - pad,
+        center.y - depth * 2.5f - pad,
         center.x + halfWidth + pad,
         center.y + depth * 1.2f + pad,
     )
 }
 
-internal fun DrawScope.drawDenBox(open: Float) {
+/** 盖子绕后沿向后打开，箱体前板单独绘制，方便遮住站在箱后的宠物。 */
+internal fun DrawScope.drawDenBox(open: Float, frontOnly: Boolean = false, drawFront: Boolean = true) {
     val center = Offset(size.width * DenFurniture.Box.x, size.height * DenFurniture.Box.y)
     val halfWidth = 22.dp.toPx()
     val depth = 11.dp.toPx()
-    val tan = Color(0xffdcaa6a)
     val left = center.x - halfWidth
-    val top = center.y - depth
-    drawRoundRect(tan, Offset(left, top), Size(halfWidth * 2, depth * 2.2f), CornerRadius(4.dp.toPx()))
-    drawOval(ink, Offset(left, top - depth * 0.35f), Size(halfWidth * 2, depth * 0.86f))
-    val hinge = top - depth * 0.35f
-    val lip = top + depth * 0.47f - open * depth * 1.85f
-    drawPath(Path().apply {
-        moveTo(left, hinge)
-        lineTo(left + halfWidth * 2, hinge)
-        lineTo(left + halfWidth * 2.06f, lip)
-        lineTo(left - halfWidth * 0.06f, lip)
-        close()
-    }, if (open > 0.5f) tan else cream)
-    drawLine(tan, Offset(left, lip), Offset(left + halfWidth * 2, lip), 2.dp.toPx())
+    val right = center.x + halfWidth
+    val back = center.y - depth * 1.70f
+    val rim = center.y - depth * 0.95f
+    val tan = Color(0xffdcaa6a)
+    val edge = Color(0xffb77d4e)
+    if (!frontOnly) {
+        drawPath(Path().apply {
+            moveTo(left, rim)
+            lineTo(left + depth * 0.32f, back)
+            lineTo(right - depth * 0.32f, back)
+            lineTo(right, rim)
+            close()
+        }, Color(0xff704832))
+
+        val angle = open * 2.23f
+        val lidY = back + (rim - back) * kotlin.math.cos(angle) -
+            depth * 0.85f * kotlin.math.sin(angle)
+        val inset = depth * 0.12f * open
+        drawPath(Path().apply {
+            moveTo(left + depth * 0.32f, back)
+            lineTo(right - depth * 0.32f, back)
+            lineTo(right - inset, lidY)
+            lineTo(left + inset, lidY)
+            close()
+        }, lerp(cream, tan, open))
+        drawLine(edge, Offset(left + inset, lidY), Offset(right - inset, lidY), 1.25.dp.toPx())
+    }
+    if (drawFront) {
+        drawRoundRect(tan, Offset(left, rim), Size(halfWidth * 2, depth * 2.09f), CornerRadius(3.dp.toPx()))
+        drawLine(edge, Offset(left + 2.dp.toPx(), rim), Offset(right - 2.dp.toPx(), rim), 1.5.dp.toPx())
+    }
 }
 
 /** 窗帘两片。合拢时向中间并拢，真正把窗户和站在窗后的宠物盖住。 */

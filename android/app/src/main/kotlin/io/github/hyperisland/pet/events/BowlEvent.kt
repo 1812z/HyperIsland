@@ -1,11 +1,6 @@
 package io.github.hyperisland.pet.events
 
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.dp
 import io.github.hyperisland.pet.CatState
@@ -30,7 +25,6 @@ internal object BowlEvent : DenEventBehavior {
             actor.approachEvent(run.x - 0.09f, y = run.y)
             run.accent = 1f
             actor.perform(PetMotion.Eat)
-            actor.lookAtEvent(run.x, run.y)
             repeat(4) {
                 delay(330)
                 run.accent -= 0.25f

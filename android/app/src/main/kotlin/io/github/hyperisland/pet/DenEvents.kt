@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import io.github.hyperisland.R
 import java.time.LocalDate
@@ -78,7 +79,7 @@ internal class DenEncounter(
     val debugState: Int? = null,
 ) {
     val input = Channel<DenEventInput>(Channel.CONFLATED)
-    var x by mutableFloatStateOf(when (event) {
+    private val initialX = when (event) {
         DenEvent.Curtain -> DenFurniture.Curtain.x
         DenEvent.Box -> DenFurniture.Box.x
         DenEvent.Door -> DenFurniture.Door.x
@@ -89,16 +90,31 @@ internal class DenEncounter(
         DenEvent.Sun -> 0.72f
         DenEvent.Thunder -> 0.74f
         DenEvent.Moth -> 0.76f
-        else -> 0.66f
-    })
+    }
+    var x by mutableFloatStateOf(initialX)
     var phase by mutableIntStateOf(0)
     var progress by mutableFloatStateOf(0f)
     var accent by mutableFloatStateOf(0f)
     var footprintCount by mutableIntStateOf(0)
+    var wipedSections by mutableLongStateOf(0L)
+    var previousWipeSection = -1
+    var wipeDistance = 0f
     var visible by mutableStateOf(true)
     var acceptingInput by mutableStateOf(false)
     /** 飞蛾现在的高度：飞行时沿曲线上下起伏，不再瞬移。 */
     var mothY by mutableFloatStateOf(0.41f)
+    fun resetVisuals() {
+        x = initialX
+        mothY = 0.41f
+        progress = 0f
+        accent = 0f
+        footprintCount = 0
+        wipedSections = 0L
+        previousWipeSection = -1
+        wipeDistance = 0f
+        input.tryReceive()
+    }
+
     val y: Float get() = when (event) {
         DenEvent.Moth -> mothY
         DenEvent.Door -> DenFurniture.Door.y

@@ -67,9 +67,10 @@ internal suspend fun DenEncounter.awaitInput(
             snapshotFlow { visible }.first { it }
             val interval = minOf(remaining, 100L)
             if (withTimeoutOrNull(interval) {
-                    while (!accepts(input.receive())) Unit
-                    true
-                } == true
+                    var action = input.receive()
+                    while (!accepts(action)) action = input.receive()
+                    action
+                } != null
             ) return true
             remaining -= interval
         }
@@ -81,11 +82,10 @@ internal suspend fun DenEncounter.awaitInput(
 
 /** 事件统一的收尾：发现后的反应、停留、复位。 */
 internal suspend fun DenPetActor.runEvent(run: DenEncounter, state: CatState?): Boolean {
-    run.progress = 0f
-    run.accent = 0f
-    run.footprintCount = 0
+    run.resetVisuals()
     run.phase = 1
     val found = run.event.behavior.play(this, run, state)
+    if (found) snapshotFlow { run.visible }.first { it }
     run.phase = if (found) 3 else 4
     if (found) run.event.behavior.celebrate(this, run, state)
     delay(if (found) 1_900 else 500)
