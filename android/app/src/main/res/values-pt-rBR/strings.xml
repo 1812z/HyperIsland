@@ -484,6 +484,7 @@
     <string name="glass_highlight">Intensidade do realce</string>
     <string name="glass_light_direction">Direção da luz</string>
     <string name="glass_refraction">Força de refração</string>
+    <string name="glass_depth_effect">Efeito de profundidade</string>
     <string name="glass_sampling_fps">Taxa de quadros de captura</string>
     <string name="glass_sampling_quality">Resolução</string>
     <string name="glass_sampling_settings">Configurações de captura</string>

@@ -132,6 +132,7 @@ internal class IslandMaterialConfigStore {
                 enabled = glassEnabled && blurFor(type).isActive,
                 edgeWidth = material.edgeThickness.coerceIn(4, 40) / 100f,
                 refraction = material.refraction / 100f,
+                depthEffect = material.depthEffect / 100f,
                 highlight = if (material.highlight) {
                     material.reflectionStrength.coerceIn(0, 200) / 100f
                 } else {
@@ -177,6 +178,7 @@ internal class IslandMaterialConfigStore {
             softGlass = SoftGlassConfig.fromJson(json, blur, blendColor, highlight),
             darker = int("darker", 14, 0, 100),
             refraction = int("refraction", 16, 0, 40),
+            depthEffect = int("depthEffect", 100, 0, 300),
             edgeThickness = int("edgeThickness", 16, 4, 40),
             reflectionStrength = int("reflectionStrength", 42, 0, 100),
             lightDirection = int("lightDirection", 243, 0, 359),

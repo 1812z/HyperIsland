@@ -4,10 +4,12 @@ import io.github.hyperisland.xposed.diagnostics.profiledHook
 
 import android.view.View
 import io.github.hyperisland.xposed.ConfigManager
+import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.SystemUiReflection.findField
 import io.github.hyperisland.xposed.utils.HookUtils
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 import java.io.File
+import java.lang.reflect.Field
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -62,9 +64,10 @@ object TextShadeHook : BaseHook() {
         for (className in classNames) {
             try {
                 val clazz = classLoader.loadClass(className)
-                hookSetTextVisibility(module, clazz, className)
-                hookHideAfterMethod(module, clazz, className, "initLayout")
-                hookHideAfterMethod(module, clazz, className, "updateWidth")
+                val shadeField = findField(clazz, "textShade") ?: continue
+                hookSetTextVisibility(module, clazz, className, shadeField)
+                hookHideAfterMethod(module, clazz, className, "initLayout", shadeField)
+                hookHideAfterMethod(module, clazz, className, "updateWidth", shadeField)
                 hookedAny = true
             } catch (_: ClassNotFoundException) {
             } catch (e: Throwable) {
@@ -77,7 +80,7 @@ object TextShadeHook : BaseHook() {
         }
     }
 
-    private fun hookSetTextVisibility(module: XposedModule, clazz: Class<*>, className: String) {
+    private fun hookSetTextVisibility(module: XposedModule, clazz: Class<*>, className: String, shadeField: Field) {
         val method = clazz.declaredMethods.firstOrNull { method ->
             method.name == "setTextVisibility" &&
                 method.parameterTypes.size == 4 &&
@@ -86,11 +89,11 @@ object TextShadeHook : BaseHook() {
 
         module.profiledHook("TextShadeHook", method).intercept { chain ->
             if (shouldHideBigIslandTextShade()) {
-                hideTextShade(chain.thisObject)
+                hideTextShade(chain.thisObject, shadeField)
             }
             val result = chain.proceed()
             if (shouldHideBigIslandTextShade()) {
-                hideTextShade(chain.thisObject)
+                hideTextShade(chain.thisObject, shadeField)
             }
             result
         }
@@ -102,13 +105,14 @@ object TextShadeHook : BaseHook() {
         clazz: Class<*>,
         className: String,
         methodName: String,
+        shadeField: Field,
     ) {
         val methods = clazz.declaredMethods.filter { it.name == methodName }
         for (method in methods) {
             module.profiledHook("TextShadeHook", method).intercept { chain ->
                 val result = chain.proceed()
                 if (shouldHideBigIslandTextShade()) {
-                    hideTextShade(chain.thisObject)
+                    hideTextShade(chain.thisObject, shadeField)
                 }
                 result
             }
@@ -118,14 +122,12 @@ object TextShadeHook : BaseHook() {
         }
     }
 
-    private fun hideTextShade(holder: Any?) {
+    private fun hideTextShade(holder: Any?, shadeField: Field) {
         if (holder == null) return
         try {
-            val field = holder.javaClass.getDeclaredField("textShade")
-            field.isAccessible = true
-            val shade = field.get(holder) as? View ?: return
-            shade.visibility = View.GONE
-            shade.alpha = 0f
+            val shade = shadeField.get(holder) as? View ?: return
+            if (shade.visibility != View.GONE) shade.visibility = View.GONE
+            if (shade.alpha != 0f) shade.alpha = 0f
         } catch (_: Throwable) {
         }
     }

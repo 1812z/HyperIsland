@@ -43,6 +43,7 @@ internal data class MaterialConfig(
     val dispersion: Int,
     val blendColor: Int,
     val highlight: Boolean,
+    val depthEffect: Int = 100,
 ) {
     val isCustom get() = type != MaterialType.DEFAULT
 

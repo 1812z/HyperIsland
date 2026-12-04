@@ -26,6 +26,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
+import io.github.hyperisland.xposed.log
 import io.github.hyperisland.xposed.logError
 import io.github.hyperisland.xposed.logWarn
 import java.lang.ref.WeakReference
@@ -51,6 +52,7 @@ internal data class LiquidGlassConfig(
     val trueRefraction: Boolean,
     val captureFps: Int,
     val captureScale: Float,
+    val depthEffect: Float = 1f,
 ) {
     companion object {
         fun disabled() = LiquidGlassConfig(
@@ -63,9 +65,7 @@ internal data class LiquidGlassConfig(
 /**
  * Draws directional rim lighting over the native backdrop blur.
  *
- * This Drawable is shared by the OS3 and OS4 rendering paths and intentionally contains no
- * version checks. OS-specific host layers are handled by IslandBackgroundHook: OS3 clears the
- * content container, while OS4 additionally clears island_mask after IslandPropertyUpdater runs.
+ * Keeps the same geometry and edge highlight for native backdrop and screen capture refraction.
  */
 internal class LiquidGlassDrawable(
     context: Context,
@@ -90,6 +90,8 @@ internal class LiquidGlassDrawable(
         ::applySystemBlur,
         ::onScreenCaptured,
     )
+    private var backdrop: Os4LiquidGlassBackdrop? = null
+    private var checkedBackdropSupport = false
     private var cornerRadius = 0f
     private var lightX = DEFAULT_LIGHT_X
     private var lightY = DEFAULT_LIGHT_Y
@@ -172,21 +174,31 @@ internal class LiquidGlassDrawable(
         }
     }
 
-    private fun updateCaptureState() {
+    private fun updateCaptureState(): Boolean {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             hostView.get()?.post { updateCaptureState() }
-            return
+            return false
         }
         val canCapture = shouldCaptureNow()
-        screenCapture.updateViewSnapshot(canCapture)
-        if (canCapture) {
-            screenCapture.start()
-        } else {
+        if (!canCapture) {
+            screenCapture.updateViewSnapshot(false)
             stopCapture()
+            return false
         }
+        if (!checkedBackdropSupport) {
+            checkedBackdropSupport = true
+            backdrop = hostView.get()?.let { Os4LiquidGlassBackdrop.create(it, ::shouldCaptureNow) }
+        }
+        backdrop?.prepare(trueRefractionBlurRadius())
+        if (backdrop?.failed != false && refractionShader != null) {
+            screenCapture.updateViewSnapshot(true)
+            screenCapture.start()
+        }
+        return true
     }
 
     private fun stopCapture() {
+        backdrop?.stop()
         screenCapture.stop()
         currentFrame?.let(::retireFrameLater)
         currentFrame = null
@@ -194,7 +206,7 @@ internal class LiquidGlassDrawable(
     }
 
     private fun shouldCaptureNow(): Boolean {
-        if (!config.enabled || !config.trueRefraction || refractionShader == null) return false
+        if (!config.enabled || !config.trueRefraction) return false
         if (!isVisible || drawableAlpha <= 0f || bounds.isEmpty) return false
         val host = hostView.get() ?: return false
         val content = contentView?.get() ?: return false
@@ -308,7 +320,7 @@ internal class LiquidGlassDrawable(
     }
 
     override fun draw(canvas: Canvas) {
-        updateCaptureState()
+        val canCapture = updateCaptureState()
         if (!loggedFirstDraw) {
             loggedFirstDraw = true
         }
@@ -322,9 +334,12 @@ internal class LiquidGlassDrawable(
         val width = glassRect.width()
         val height = glassRect.height()
         val radius = cornerRadius.coerceAtMost(minOf(width, height) / 2f)
-        val hasTrueRefraction = config.enabled && config.trueRefraction && screenCapture.hasFrame &&
+        val drewBackdrop = canCapture && backdrop?.draw(
+            canvas, glassRect, radius, config, blendColor, drawableAlpha,
+        ) == true
+        val hasCaptureFrame = config.enabled && config.trueRefraction && screenCapture.hasFrame &&
             canvas.isHardwareAccelerated && refractionShader != null
-        val drewTrueRefraction = hasTrueRefraction && runCatching {
+        val drewTrueRefraction = drewBackdrop || hasCaptureFrame && runCatching {
             drawTrueRefraction(canvas, width, height, radius)
         }.onFailure { error ->
             logError("HyperIsland[TrueRefraction] render failed: ${error.message}")
@@ -345,7 +360,7 @@ internal class LiquidGlassDrawable(
                     edgeWidth = (height * config.edgeWidth).coerceAtLeast(1f),
                     highlight = config.highlight * drawableAlpha,
                     shadow = config.shadow * drawableAlpha,
-                    refraction = if (config.trueRefraction && screenCapture.hasFrame) {
+                    refraction = if (drewBackdrop || config.trueRefraction && screenCapture.hasFrame) {
                         0f
                     } else {
                         config.refraction
@@ -382,7 +397,7 @@ internal class LiquidGlassDrawable(
             "uRefractionAmount",
             -minOf(width, height) * config.refraction * 2f,
         )
-        runtimeShader.setFloatUniform("uDepthEffect", 1f)
+        runtimeShader.setFloatUniform("uDepthEffect", config.depthEffect)
         runtimeShader.setFloatUniform("uDispersion", config.dispersion * 0.12f)
         runtimeShader.setFloatUniform(
             "uBlendColor",
@@ -397,6 +412,7 @@ internal class LiquidGlassDrawable(
     }
 
     private fun updateCaptureRegion() {
+        if (backdrop?.failed == false) return
         screenCapture.updateCaptureRegion(
             glassRect,
             trueRefractionBlurRadius() / config.captureScale.coerceAtLeast(0.1f),
@@ -462,8 +478,10 @@ internal class LiquidGlassDrawable(
         if (tiltAttached) runCatching { LiquidGlassTiltController.detach(this) }
         tiltAttached = false
         edgeHighlight.release()
-        screenCapture.release()
         stopCapture()
+        backdrop?.release()
+        backdrop = null
+        screenCapture.release()
         contentView = null
         hostView.clear()
         child.callback = null
@@ -509,26 +527,7 @@ internal class LiquidGlassDrawable(
             uniform float uDispersion;
             uniform float4 uBlendColor;
 
-            float sdRoundedBox(float2 p, float2 halfSize, float radius) {
-                float2 q = abs(p) - halfSize + float2(radius);
-                return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
-            }
-
-            float2 gradRoundedBox(float2 p, float2 halfSize, float radius) {
-                float2 q = abs(p) - halfSize + float2(radius);
-                float2 s = sign(p);
-                s.x = s.x == 0.0 ? 1.0 : s.x;
-                s.y = s.y == 0.0 ? 1.0 : s.y;
-                if (q.x >= 0.0 || q.y >= 0.0) {
-                    return s * normalize(max(q, 0.0) + float2(0.0001));
-                }
-                float gx = step(q.y, q.x);
-                return s * float2(gx, 1.0 - gx);
-            }
-
-            float circleMap(float x) {
-                return 1.0 - sqrt(max(1.0 - x * x, 0.0));
-            }
+            $LIQUID_GLASS_REFRACTION_GEOMETRY
 
             half4 sampleContent(float2 screenCoord) {
                 half4 content = uContent.eval(
@@ -554,11 +553,10 @@ internal class LiquidGlassDrawable(
 
                 float depth = clamp(-min(distance, 0.0) / uRefractionHeight, 0.0, 1.0);
                 float fade = 1.0 - depth * depth * (3.0 - 2.0 * depth);
-                float displacement = circleMap(1.0 - depth) * uRefractionAmount * fade;
+                float displacement = refractionProfile(1.0 - depth, uDepthEffect) * uRefractionAmount * fade;
                 float2 centerDirection = normalize(p + float2(0.0001));
                 float2 normal = normalize(
-                    gradRoundedBox(p, halfSize, uCornerRadius) +
-                        uDepthEffect * fade * centerDirection
+                    gradRoundedBox(p, halfSize, uCornerRadius) + fade * centerDirection
                 );
                 float2 refracted = screenCoord + normal * displacement;
                 float positionFactor = abs(p.x * p.y) /
@@ -573,6 +571,32 @@ internal class LiquidGlassDrawable(
         """.trimIndent()
     }
 }
+
+internal const val LIQUID_GLASS_REFRACTION_GEOMETRY = """
+    float sdRoundedBox(float2 p, float2 halfSize, float radius) {
+        float2 q = abs(p) - halfSize + float2(radius);
+        return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
+    }
+
+    float2 gradRoundedBox(float2 p, float2 halfSize, float radius) {
+        float2 q = abs(p) - halfSize + float2(radius);
+        float2 s = sign(p);
+        s.x = s.x == 0.0 ? 1.0 : s.x;
+        s.y = s.y == 0.0 ? 1.0 : s.y;
+        if (q.x >= 0.0 || q.y >= 0.0) {
+            return s * normalize(max(q, 0.0) + float2(0.0001));
+        }
+        float gx = step(q.y, q.x);
+        return s * float2(gx, 1.0 - gx);
+    }
+
+    float refractionProfile(float x, float depthEffect) {
+        float k = max(1.0 - x * x, 0.0);
+        // 1.0 keeps the original circular profile.
+        if (depthEffect == 1.0) return 1.0 - sqrt(k);
+        return 1.0 - pow(k, 0.25 + 0.25 * depthEffect);
+    }
+"""
 
 private class RefractiveScreenCapture(
     host: View,
@@ -779,6 +803,7 @@ private class RefractiveScreenCapture(
                     frame.cropY,
                 )
             }.onSuccess {
+                if (!hasFrame) log { "$TAG screenshot capture ready path=${access.path}" }
                 hasFrame = true
             }.onFailure { error ->
                 logError("$TAG frame delivery failed: ${error.message}")

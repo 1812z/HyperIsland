@@ -84,7 +84,11 @@ object IslandBackgroundHook : BaseHook() {
     private const val KEY_EXPAND_BLUR_ENABLED = "pref_island_blur_expand_enabled"
 
     /** island 类型枚举 */
-    private enum class IslandType { SMALL, BIG, EXPAND }
+    private enum class IslandType(val blurType: BlurIslandType) {
+        SMALL(BlurIslandType.SMALL),
+        BIG(BlurIslandType.BIG),
+        EXPAND(BlurIslandType.EXPAND),
+    }
 
     private data class DrawableCacheKey(
         val type: IslandType,
@@ -716,9 +720,9 @@ object IslandBackgroundHook : BaseHook() {
         }
     }
 
-    private fun clearMaskForView(view: View, cleanup: MaskBlurCleanup) {
-        view.background = null
-        cleanup.clear(view)
+    private fun clearMaskForView(view: View, cleanup: MaskBlurCleanup, checkFrameworkState: Boolean = false) {
+        if (view.background != null) view.background = null
+        cleanup.clear(view, checkFrameworkState)
     }
 
     private fun anyBlurEnabled(): Boolean {
@@ -1023,14 +1027,16 @@ object IslandBackgroundHook : BaseHook() {
 
         val container = runCatching { access.containerMethod.invoke(contentView) as? View }
             .getOrNull() ?: return
+        val checkFrameworkState = access.maskMethod != null &&
+            IslandBlurRuntime.configStore.materialFor(type.blurType).type == MaterialType.LIQUID
         noteClearedSharedLayers(contentView)
-        clearMaskForView(container, access.cleanup)
+        clearMaskForView(container, access.cleanup, checkFrameworkState)
 
         // OS3 did not use island_mask as the final per-frame visual writer. OS4 does, and its
         // gradient/bionics state is independent from View.background, so clear all three states.
         runCatching { access.maskMethod?.invoke(contentView) as? View }
             .getOrNull()
-            ?.let { clearMaskForView(it, access.cleanup) }
+            ?.let { clearMaskForView(it, access.cleanup, checkFrameworkState) }
     }
 
 
@@ -1139,26 +1145,15 @@ object IslandBackgroundHook : BaseHook() {
             IslandType.BIG -> KEY_BIG_BLUR_ENABLED
             IslandType.EXPAND -> KEY_EXPAND_BLUR_ENABLED
         }
-        val runtimeType = when (type) {
-            IslandType.SMALL -> BlurIslandType.SMALL
-            IslandType.BIG -> BlurIslandType.BIG
-            IslandType.EXPAND -> BlurIslandType.EXPAND
-        }
         val runtimeStore = IslandBlurRuntime.configStore
-        val enabled = runtimeStore.materialFor(runtimeType).type != MaterialType.SOFT &&
+        val enabled = runtimeStore.materialFor(type.blurType).type != MaterialType.SOFT &&
             (ConfigManager.getBoolean(blurKey, false) ||
-                runtimeStore.blurFor(runtimeType).isActive)
+                runtimeStore.blurFor(type.blurType).isActive)
         return enabled.also { cachedBlurEnabled[type] = it }
     }
 
-    private fun isSystemSoftGlass(type: IslandType): Boolean {
-        val runtimeType = when (type) {
-            IslandType.SMALL -> BlurIslandType.SMALL
-            IslandType.BIG -> BlurIslandType.BIG
-            IslandType.EXPAND -> BlurIslandType.EXPAND
-        }
-        return IslandBlurRuntime.configStore.materialFor(runtimeType).type == MaterialType.SOFT
-    }
+    private fun isSystemSoftGlass(type: IslandType): Boolean =
+        IslandBlurRuntime.configStore.materialFor(type.blurType).type == MaterialType.SOFT
 
     private fun anySystemSoftGlass(): Boolean {
         return IslandType.entries.any(::isSystemSoftGlass)

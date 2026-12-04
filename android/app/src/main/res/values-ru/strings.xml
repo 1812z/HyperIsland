@@ -836,6 +836,7 @@
     <string name="glass_customize">Настройка эффекта стекла</string>
     <string name="glass_edge_width">ширина края</string>
     <string name="glass_refraction">интенсивность рефракции</string>
+    <string name="glass_depth_effect">Эффект глубины</string>
     <string name="glass_highlight">Интенсивность выделения</string>
     <string name="glass_shadow">Интенсивность темного края подсветки</string>
     <string name="glass_light_direction">Направление источника света</string>

@@ -836,6 +836,7 @@
     <string name="glass_customize">ガラス効果のカスタマイズ</string>
     <string name="glass_edge_width">エッジ幅</string>
     <string name="glass_refraction">屈折強度</string>
+    <string name="glass_depth_effect">奥行き効果</string>
     <string name="glass_highlight">ハイライトの強度</string>
     <string name="glass_shadow">バックライトのダークエッジの強度</string>
     <string name="glass_light_direction">光源方向</string>

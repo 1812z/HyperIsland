@@ -885,6 +885,7 @@
     <string name="glass_customize">玻璃效果自定义</string>
     <string name="glass_edge_width">边缘宽度</string>
     <string name="glass_refraction">折射强度</string>
+    <string name="glass_depth_effect">深度效果</string>
     <string name="glass_highlight">高光强度</string>
     <string name="glass_shadow">背光暗边强度</string>
     <string name="glass_light_direction">光源方向</string>

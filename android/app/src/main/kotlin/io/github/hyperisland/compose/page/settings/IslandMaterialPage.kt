@@ -432,6 +432,14 @@ private fun MaterialStateContent(
                     AppCard(modifier = Modifier.fillMaxWidth()) {
                         IntegerMaterialSlider(stringResource(R.string.glass_edge_width), config.edgeThickness, 4..40, DEFAULT_MATERIAL.edgeThickness) { onConfigChange(config.copy(edgeThickness = it)) }
                         IntegerMaterialSlider(stringResource(R.string.glass_refraction), config.refraction, 0..40, DEFAULT_MATERIAL.refraction) { onConfigChange(config.copy(refraction = it)) }
+                        if (config.type == IslandMaterialType.LiquidGlass) {
+                            IntegerMaterialSlider(
+                                title = stringResource(R.string.glass_depth_effect),
+                                value = config.depthEffect,
+                                range = 0..300,
+                                defaultValue = DEFAULT_MATERIAL.depthEffect,
+                            ) { onConfigChange(config.copy(depthEffect = it)) }
+                        }
                         IntegerMaterialSlider(stringResource(R.string.glass_highlight), config.reflectionStrength, 0..100, DEFAULT_MATERIAL.reflectionStrength) { onConfigChange(config.copy(reflectionStrength = it)) }
                         IntegerMaterialSlider(stringResource(R.string.glass_shadow), config.darker, 0..100, DEFAULT_MATERIAL.darker) { onConfigChange(config.copy(darker = it)) }
                         IntegerMaterialSlider(stringResource(R.string.glass_light_direction), config.lightDirection, 0..359, DEFAULT_MATERIAL.lightDirection) { onConfigChange(config.copy(lightDirection = it)) }

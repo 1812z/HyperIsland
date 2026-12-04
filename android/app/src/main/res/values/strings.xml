@@ -879,6 +879,7 @@
     <string name="glass_customize">Customize glass effect</string>
     <string name="glass_edge_width">Edge width</string>
     <string name="glass_refraction">Refraction strength</string>
+    <string name="glass_depth_effect">Depth effect</string>
     <string name="glass_highlight">Highlight strength</string>
     <string name="glass_shadow">Backlight shadow strength</string>
     <string name="glass_light_direction">Light direction</string>

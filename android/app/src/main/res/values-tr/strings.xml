@@ -836,6 +836,7 @@
     <string name="glass_customize">Cam efektini özelleştir</string>
     <string name="glass_edge_width">Kenar genişliği</string>
     <string name="glass_refraction">Kırılma şiddeti</string>
+    <string name="glass_depth_effect">Derinlik efekti</string>
     <string name="glass_highlight">Vurgu şiddeti</string>
     <string name="glass_shadow">Arka ışık gölgesi</string>
     <string name="glass_light_direction">Işık yönü</string>

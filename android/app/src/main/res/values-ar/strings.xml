@@ -489,6 +489,7 @@
     <string name="glass_highlight">قوة الإبراز</string>
     <string name="glass_light_direction">اتجاه الضوء</string>
     <string name="glass_refraction">قوة الانكسار</string>
+    <string name="glass_depth_effect">تأثير العمق</string>
     <string name="glass_sampling_fps">معدل إطارات الالتقاط</string>
     <string name="glass_sampling_quality">الدقة</string>
     <string name="glass_sampling_settings">إعدادات الالتقاط</string>

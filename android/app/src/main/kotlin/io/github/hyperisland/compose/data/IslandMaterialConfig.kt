@@ -38,6 +38,7 @@ internal data class IslandMaterialConfig(
     val backgroundSaturation: Double = 0.0,
     val backgroundBrightness: Double = 0.04,
     val refraction: Int = 16,
+    val depthEffect: Int = 100,
     val edgeThickness: Int = 16,
     val reflectionStrength: Int = 42,
     val darker: Int = 14,
@@ -69,6 +70,7 @@ internal data class IslandMaterialConfig(
         put("backgroundSaturation", backgroundSaturation)
         put("backgroundBrightness", backgroundBrightness)
         put("refraction", refraction)
+        put("depthEffect", depthEffect)
         put("edgeThickness", edgeThickness)
         put("reflectionStrength", reflectionStrength)
         put("darker", darker)
@@ -108,6 +110,7 @@ internal data class IslandMaterialConfig(
                 backgroundSaturation = soft("backgroundSaturation", 0.0),
                 backgroundBrightness = soft("backgroundBrightness", 0.04),
                 refraction = integer("refraction", 16, 0..40),
+                depthEffect = integer("depthEffect", 100, 0..300),
                 edgeThickness = integer("edgeThickness", 16, 4..40),
                 reflectionStrength = integer("reflectionStrength", 42, 0..100),
                 darker = integer("darker", 14, 0..100),
