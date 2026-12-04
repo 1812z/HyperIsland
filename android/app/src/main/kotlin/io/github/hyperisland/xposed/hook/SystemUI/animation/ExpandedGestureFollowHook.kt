@@ -35,10 +35,12 @@ object ExpandedGestureFollowHook : BaseHook() {
         // Hidden custom-style preferences stay saved, but must not affect system animations.
         enabled = type == "lively" &&
             ConfigManager.getBoolean(ExpandedCollapsePreferences.GESTURE_FOLLOW, false)
+        ExpandedParabolicAnimationHook.setEnabled(
+            enabled && ConfigManager.getBoolean(ExpandedCollapsePreferences.PARABOLIC, false),
+        )
         if (!enabled) mainHandler.post {
             if (!enabled) {
                 ExpandedMiniWindowFollowHook.clearAll()
-                ExpandedParabolicAnimationHook.clearAll()
             }
         }
     }

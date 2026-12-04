@@ -58,17 +58,21 @@ object IslandOfficialMaterialCornerHook : BaseHook() {
     }
 
     private fun radius(view: View, type: IslandType): Float? {
+        val radius = IslandCornerHook.configuredPx(view, type == IslandType.EXPAND) ?: return null
         if (IslandBlurRuntime.configStore.materialFor(type).type != MaterialType.DEFAULT) return null
-        return IslandCornerHook.configuredPx(view, type == IslandType.EXPAND)
+        return radius
     }
 
     override fun onInit(module: XposedModule, param: PackageLoadedParam) {
         if (param.packageName != "com.android.systemui") return
+        IslandCornerHook.onConfigChanged()
         // The small stock material host is a FrameLayout, rather than a plugin View class.
         val setter = View::class.java.getDeclaredMethod("setOutlineProvider", ViewOutlineProvider::class.java)
         module.profiledHook("IslandOfficialMaterialCornerHook", setter).intercept { chain ->
             val replacement = runCatching {
                 val view = chain.thisObject as? View ?: return@runCatching null
+                val provider = chain.args[0] as? ViewOutlineProvider ?: return@runCatching null
+                if (provider is StockCornerProvider || view.id == View.NO_ID) return@runCatching null
                 val name = view.resources.getResourceEntryName(view.id)
                 if (name != "small_island_view") return@runCatching null
                 var parent = view.parent as? View
@@ -80,8 +84,6 @@ object IslandOfficialMaterialCornerHook : BaseHook() {
                     parent = parent?.parent as? View
                 }
                 if (!islandParent) return@runCatching null
-                val provider = chain.args[0] as? ViewOutlineProvider ?: return@runCatching null
-                if (provider is StockCornerProvider) return@runCatching null
                 StockCornerProvider(provider)
             }.getOrNull()
             if (replacement == null) chain.proceed() else chain.proceed(arrayOf(replacement))
@@ -113,6 +115,7 @@ object IslandOfficialMaterialCornerHook : BaseHook() {
             synchronized(hookedClasses) { if (!hookedClasses.add(clazz)) return@runCatching }
             val draw = clazz.getDeclaredMethod("onDraw", Canvas::class.java)
             module.profiledHook("IslandOfficialMaterialCornerHook", draw).intercept { chain ->
+                if (!IslandCornerHook.hasConfiguredRadius()) return@intercept chain.proceed()
                 val canvas = chain.args[0] as? Canvas ?: return@intercept chain.proceed()
                 val clip = runCatching {
                     val host = chain.thisObject as? ViewGroup ?: return@runCatching null

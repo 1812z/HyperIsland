@@ -5,6 +5,8 @@ import io.github.hyperisland.xposed.diagnostics.profiledHook
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -12,6 +14,8 @@ import android.view.animation.PathInterpolator
 import io.github.hyperisland.data.ExpandedCollapsePreferences as Keys
 import io.github.hyperisland.xposed.ConfigManager
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.SystemUiReflection.findMethod
+import io.github.hyperisland.xposed.logError
+import io.github.libxposed.api.XposedInterface.HookHandle
 import io.github.libxposed.api.XposedModule
 import java.lang.ref.WeakReference
 import java.util.Collections
@@ -61,7 +65,9 @@ internal object ExpandedParabolicAnimationHook {
     private val flights = WeakHashMap<View, Flight>()
     private val targetFlights = WeakHashMap<View, Flight>()
     private val writing = ThreadLocal<Boolean>()
-    private var settersInstalled = false
+    private val translationHooks = mutableMapOf<String, HookHandle>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var enabled = false
     private val hooked = Collections.newSetFromMap(WeakHashMap<Class<*>, Boolean>())
     private val detach = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) = Unit
@@ -78,20 +84,21 @@ internal object ExpandedParabolicAnimationHook {
         view.removeOnAttachStateChangeListener(detach)
     }
 
-    fun clearAll() {
-        flights.keys.toList().forEach(::stop)
-        trackers.keys.toList().forEach { view ->
-            trackers.remove(view)?.recycle()
-            view.removeOnAttachStateChangeListener(touchDetach)
+    fun setEnabled(enabled: Boolean) {
+        if (this.enabled == enabled) return
+        this.enabled = enabled
+        if (!enabled) mainHandler.post {
+            if (this.enabled) return@post
+            // Restore translations while the interceptors are still installed.
+            flights.keys.toList().forEach(::stop)
+            releases.clear()
+            uninstallTranslationHooks()
         }
-        releases.clear()
-        transitionSpeeds.clear()
     }
 
     fun install(module: XposedModule, loader: ClassLoader) {
         installVelocityTracking(module, loader)
         runCatching {
-            installTranslationHooks(module)
             val clazz = loader.loadClass("miui.systemui.dynamicisland.anim.DynamicIslandAnimationDelegate")
             synchronized(hooked) { if (hooked.contains(clazz)) return@runCatching }
             val methods = clazz.declaredMethods.filter {
@@ -99,6 +106,7 @@ internal object ExpandedParabolicAnimationHook {
             }
             methods.forEach { method ->
                 module.profiledHook("ExpandedParabolicAnimationHook", method).intercept { chain ->
+                    if (!enabled || Looper.myLooper() != mainHandler.looper) return@intercept chain.proceed()
                     val view = chain.args[0] as? View ?: return@intercept chain.proceed()
                     var host: View? = view
                     var direction: Direction? = null
@@ -109,11 +117,11 @@ internal object ExpandedParabolicAnimationHook {
                     val release = direction
                     val result = chain.proceed()
                     runCatching {
-                        if (!ExpandedGestureFollowHook.isEnabled() || !ConfigManager.getBoolean(Keys.PARABOLIC, false) ||
+                        if (!enabled ||
                             release == null || android.os.SystemClock.uptimeMillis() - release.time > 250L ||
                             hypot(release.x, release.y) <= 0f || !view.isAttachedToWindow ||
                             view.resources.configuration.smallestScreenWidthDp >= 600) return@runCatching
-                        launch(view, release)
+                        launch(module, view, release)
                     }
                     result
                 }
@@ -171,7 +179,7 @@ internal object ExpandedParabolicAnimationHook {
                         releases.remove(window)
                         transitionSpeeds.remove(window)
                         window.removeOnAttachStateChangeListener(touchDetach)
-                        if ((ExpandedGestureFollowHook.isEnabled() || ExpandedLivelyAnimationHook.isReboundEnabled()) &&
+                        if ((enabled || ExpandedLivelyAnimationHook.isReboundEnabled()) &&
                             trackers.size < 32) {
                             trackers[window] = VelocityTracker.obtain()
                             window.addOnAttachStateChangeListener(touchDetach)
@@ -179,16 +187,20 @@ internal object ExpandedParabolicAnimationHook {
                     }
                     val tracker = trackers[window] ?: return@runCatching
                     tracker.addMovement(event)
-                    if (event.actionMasked == MotionEvent.ACTION_MOVE || event.actionMasked == MotionEvent.ACTION_UP) {
+                    val rebound = ExpandedLivelyAnimationHook.isReboundEnabled()
+                    val parabolicRelease = enabled && event.actionMasked == MotionEvent.ACTION_UP
+                    if (parabolicRelease || (rebound &&
+                            (event.actionMasked == MotionEvent.ACTION_MOVE || event.actionMasked == MotionEvent.ACTION_UP))) {
                         tracker.computeCurrentVelocity(1000)
                         val id = event.getPointerId(event.actionIndex)
                         val sample = Direction(tracker.getXVelocity(id), tracker.getYVelocity(id),
                             android.os.SystemClock.uptimeMillis())
-                        if (transitionSpeeds.containsKey(window) || transitionSpeeds.size < 32) {
+                        if (rebound && (transitionSpeeds.containsKey(window) || transitionSpeeds.size < 32)) {
                             transitionSpeeds[window] = sample
                         }
-                        if (event.actionMasked == MotionEvent.ACTION_UP &&
-                            (releases.containsKey(window) || releases.size < 32)) releases[window] = sample
+                        if (parabolicRelease && (releases.containsKey(window) || releases.size < 32)) {
+                            releases[window] = sample
+                        }
                     }
                     if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
                         trackers.remove(window)?.recycle()
@@ -204,11 +216,13 @@ internal object ExpandedParabolicAnimationHook {
         }
     }
 
-    private fun installTranslationHooks(module: XposedModule) {
-        if (settersInstalled) return
+    private fun installTranslationHooks(module: XposedModule): Boolean = runCatching {
+        if (translationHooks.size == 2) return true
         listOf("setTranslationX", "setTranslationY").forEach { name ->
+            if (name in translationHooks) return@forEach
             val setter = View::class.java.getDeclaredMethod(name, Float::class.javaPrimitiveType!!)
-            module.profiledHook("ExpandedParabolicAnimationHook", setter).intercept { chain ->
+            translationHooks[name] = module.profiledHook("ExpandedParabolicAnimationHook", setter).intercept { chain ->
+                if (Looper.myLooper() != mainHandler.looper) return@intercept chain.proceed()
                 if (writing.get() == true) return@intercept chain.proceed()
                 val target = chain.thisObject as? View ?: return@intercept chain.proceed()
                 val flight = targetFlights[target] ?: return@intercept chain.proceed()
@@ -217,10 +231,16 @@ internal object ExpandedParabolicAnimationHook {
                 chain.proceed(args)
             }
         }
-        settersInstalled = true
+    }.onFailure {
+        uninstallTranslationHooks()
+        module.logError("HyperIsland[Parabolic]", "translation hook install failed: ${it.message}")
+    }.isSuccess
+
+    private fun uninstallTranslationHooks() {
+        translationHooks.entries.removeAll { (_, handle) -> runCatching { handle.unhook() }.isSuccess }
     }
 
-    private fun launch(view: View, direction: Direction) {
+    private fun launch(module: XposedModule, view: View, direction: Direction) {
         stop(view)
         if (flights.size >= 32) return
         fun getter(target: Any, name: String) = findMethod(target.javaClass, name)?.invoke(target)
@@ -236,6 +256,7 @@ internal object ExpandedParabolicAnimationHook {
                 }
             }
         }
+        if (!enabled || !installTranslationHooks(module)) return
         val flight = Flight(targets.map { WeakReference(it) })
         flights[view] = flight
         targets.forEach { targetFlights[it] = flight }
