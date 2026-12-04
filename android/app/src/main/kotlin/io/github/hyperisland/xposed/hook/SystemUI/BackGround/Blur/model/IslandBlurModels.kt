@@ -79,6 +79,8 @@ internal data class MaterialConfigs(
     val expand: MaterialConfig,
 ) {
     val anyCustom get() = small.isCustom || big.isCustom || expand.isCustom
+    val anySoftGlass = small.type == MaterialType.SOFT ||
+        big.type == MaterialType.SOFT || expand.type == MaterialType.SOFT
 
     fun forType(type: IslandType): MaterialConfig = when (type) {
         IslandType.SMALL -> small

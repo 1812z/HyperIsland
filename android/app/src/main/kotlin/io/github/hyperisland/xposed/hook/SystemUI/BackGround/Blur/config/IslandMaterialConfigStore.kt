@@ -119,6 +119,8 @@ internal class IslandMaterialConfigStore {
 
     fun materialFor(type: IslandType): MaterialConfig = materialConfigs.forType(type)
 
+    val anySoftGlass get() = materialConfigs.anySoftGlass
+
     fun blurFor(type: IslandType): BlurConfig = blurConfigs.forType(type)
 
     fun liquidGlassFor(type: IslandType): LiquidGlassConfig {

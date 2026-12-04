@@ -221,6 +221,8 @@ object IslandTransitionVisualHook : BaseHook() {
     }
 
     private fun ownsSoftGlass(view: View): Boolean {
+        // A View can still own SOFT while a configuration change is clearing its material.
+        if (!IslandBlurRuntime.configStore.anySoftGlass && !SoftGlassController.isManaged(view)) return false
         // OS3 uses the Gaussian fallback for the same SOFT config. Its self-blur animation is
         // stock behavior and must not be affected by the OS4 Bionics-only source interception.
         if (!SoftGlassController.isSystemBionicsActive(view)) return false
