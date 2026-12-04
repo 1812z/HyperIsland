@@ -1,0 +1,206 @@
+package io.github.hyperisland.xposed.hook.SystemUI.SoftGlass
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.View
+import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.model.IslandType
+import io.github.hyperisland.xposed.logDebug
+import io.github.hyperisland.xposed.utils.HookUtils
+
+internal class HyperLightSoftGlassSource(
+    private val mainHandler: Handler,
+    private val onChanged: () -> Unit,
+) {
+    private val worker by lazy {
+        Handler(HandlerThread("HyperIslandHyperLight").apply { start() }.looper)
+    }
+    private var session: Session? = null
+    private var missingContextReported = false
+    private val rendererStatus = mutableMapOf<IslandType, String>()
+
+    @Volatile
+    var snapshot: Snapshot? = null
+        private set
+
+    fun start(context: Context) {
+        if (session != null) return
+        // Island views can belong to a miui.systemui.plugin context with no Application.
+        val appContext = context.applicationContext?.takeIf { it.packageName == SYSTEM_UI_PACKAGE }
+            ?: HookUtils.getContext(ClassLoader.getSystemClassLoader())
+                ?.takeIf { it.packageName == SYSTEM_UI_PACKAGE }
+        if (appContext == null) {
+            if (!missingContextReported) logDebug(LOG_TAG) { "fallback: SystemUI application context unavailable" }
+            missingContextReported = true
+            return
+        }
+        missingContextReported = false
+        val active = Session(appContext)
+        session = active
+        worker.post(active::start)
+    }
+
+    fun stop() {
+        missingContextReported = false
+        rendererStatus.clear()
+        val active = session ?: return
+        session = null
+        snapshot = null
+        worker.post(active::stop)
+    }
+
+    fun reportApplied(type: IslandType) {
+        val active = snapshot ?: return
+        if (rendererStatus.put(type, "applied") != "applied") {
+            logDebug(LOG_TAG) { "applied: island=$type revision=${active.revision}" }
+        }
+    }
+
+    fun reportRendererUnavailable(type: IslandType, reason: String) {
+        if (rendererStatus.put(type, reason) != reason) {
+            logDebug(LOG_TAG) { "renderer unavailable: island=$type reason=$reason" }
+        }
+    }
+
+    // Provider calls and observer registration stay off SystemUI's render and main threads.
+    private inner class Session(private val context: Context) {
+        private val resolver = context.contentResolver
+        private var observing = false
+        private var lastStatus: String? = null
+        private var reportedLiveUpdate = false
+        private val refresh = Runnable {
+            val result = runCatching {
+                resolver.call(CALL_URI, "get_snapshot", null, null)?.let(Snapshot::fromBundle)
+                    ?: error("provider returned no snapshot")
+            }
+            val watching = observing
+            mainHandler.post {
+                if (session !== this) return@post
+                val next = result.getOrNull()
+                val failure = result.exceptionOrNull()
+                val status = if (failure == null) {
+                    "ready: observing=$watching"
+                } else {
+                    "fallback: ${failure.message ?: failure.javaClass.simpleName}"
+                }
+                if (lastStatus != status) {
+                    lastStatus = status
+                    logDebug(LOG_TAG) {
+                        if (next == null) status
+                        else "$status versionCode=${next.versionCode} revision=${next.revision} blur=${next.blurPercent}%"
+                    }
+                }
+                val previous = snapshot
+                if (next?.matches(previous) ?: (previous == null)) return@post
+                if (next != null && previous != null && !reportedLiveUpdate) {
+                    reportedLiveUpdate = true
+                    logDebug(LOG_TAG) { "updated: revision=${next.revision} blur=${next.blurPercent}%" }
+                }
+                snapshot = next
+                if (next == null) rendererStatus.clear()
+                onChanged()
+            }
+        }
+        private val observer = object : ContentObserver(worker) {
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                if (!worker.hasCallbacks(refresh)) worker.post(refresh)
+            }
+        }
+        private val packageReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = connect()
+        }
+
+        fun start() {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_REPLACED)
+                addDataScheme("package")
+                addDataSchemeSpecificPart(PACKAGE_NAME, android.os.PatternMatcher.PATTERN_LITERAL)
+            }
+            runCatching {
+                context.registerReceiver(packageReceiver, filter, null, worker, Context.RECEIVER_NOT_EXPORTED)
+            }
+            connect()
+        }
+
+        fun stop() {
+            disconnect()
+            runCatching { context.unregisterReceiver(packageReceiver) }
+        }
+
+        private fun connect() {
+            disconnect()
+            observing = runCatching { resolver.registerContentObserver(NOTIFY_URI, false, observer) }.isSuccess
+            worker.post(refresh)
+        }
+
+        private fun disconnect() {
+            worker.removeCallbacks(refresh)
+            runCatching { resolver.unregisterContentObserver(observer) }
+        }
+    }
+
+    internal class Snapshot private constructor(
+        private val mask: Long,
+        private val offsets: FloatArray,
+        val blurPercent: Int,
+        val revision: Long,
+        val versionCode: Int,
+    ) {
+        fun tune(base: FloatArray): FloatArray = base.copyOf(PARAM_COUNT).also { params ->
+            for (index in params.indices) {
+                if (mask and (1L shl index) == 0L) continue
+                val value = params[index]
+                val offset = offsets[index]
+                params[index] = if (value == 0f) offset else value * (1f + offset / 10f)
+            }
+        }
+
+        fun matches(other: Snapshot?): Boolean = other != null &&
+            mask == other.mask && blurPercent == other.blurPercent && offsets.contentEquals(other.offsets)
+
+        companion object {
+            fun fromBundle(bundle: Bundle): Snapshot {
+                val version = bundle.getInt("api_version", -1)
+                require(version == 1) { "unsupported API version ($version)" }
+                require(bundle.getBoolean("soft_glass_enabled")) { "HyperLight soft glass is off" }
+                val mask = bundle.getLong("slot_mask", -1)
+                val offsets = requireNotNull(bundle.getFloatArray("slot_offsets")) { "slot_offsets missing" }
+                val blur = bundle.getInt("glass_blur_percent", -1)
+                require(mask ushr PARAM_COUNT == 0L) { "invalid slot_mask" }
+                require(offsets.size == PARAM_COUNT) { "invalid slot_offsets length (${offsets.size})" }
+                require(offsets.all { it in -50f..50f }) { "slot_offsets contain out-of-range values" }
+                require(blur in 0..200) { "invalid glass_blur_percent ($blur)" }
+                return Snapshot(mask, offsets, blur, bundle.getLong("revision"), bundle.getInt("hl_version_code"))
+            }
+        }
+    }
+
+    companion object {
+        const val LOG_TAG = "HyperIsland[HyperLightSync]"
+        private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
+        private const val PACKAGE_NAME = "com.kiminonawa.HyperLight"
+        private const val PARAM_COUNT = 42
+        private const val EXTERNAL_MANAGED_TAG = 0x484C5347
+        private val CALL_URI = Uri.parse("content://$PACKAGE_NAME.provider.softglass")
+        private val NOTIFY_URI = Uri.withAppendedPath(CALL_URI, "snapshot")
+
+        inline fun <T> submit(view: View, synced: Boolean, write: () -> T): T {
+            if (!synced) return write()
+            val previous = view.getTag(EXTERNAL_MANAGED_TAG)
+            view.setTag(EXTERNAL_MANAGED_TAG, true)
+            return try {
+                write()
+            } finally {
+                view.setTag(EXTERNAL_MANAGED_TAG, previous)
+            }
+        }
+    }
+}

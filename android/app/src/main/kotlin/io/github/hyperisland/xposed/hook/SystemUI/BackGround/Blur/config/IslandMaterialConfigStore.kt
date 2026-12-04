@@ -121,6 +121,10 @@ internal class IslandMaterialConfigStore {
 
     val anySoftGlass get() = materialConfigs.anySoftGlass
 
+    val anyHyperLightSync get() = IslandType.entries.any { type ->
+        materialConfigs.forType(type).let { it.type == MaterialType.SOFT && it.softGlass.syncHyperLight }
+    }
+
     fun blurFor(type: IslandType): BlurConfig = blurConfigs.forType(type)
 
     fun liquidGlassFor(type: IslandType): LiquidGlassConfig {

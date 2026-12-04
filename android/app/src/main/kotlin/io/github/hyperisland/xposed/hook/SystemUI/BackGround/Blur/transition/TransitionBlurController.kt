@@ -42,7 +42,7 @@ internal class TransitionBlurController(
         }
         if (material.type == MaterialType.SOFT) {
             releaseNative(view)
-            val applied = SoftGlassController.apply(view, material.softGlass)
+            val applied = SoftGlassController.apply(view, type, material.softGlass)
             if (applied) {
                 ensureDetachCleanup(view)
                 return true

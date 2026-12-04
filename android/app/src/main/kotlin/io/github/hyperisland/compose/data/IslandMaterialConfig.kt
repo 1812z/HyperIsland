@@ -47,6 +47,7 @@ internal data class IslandMaterialConfig(
     val blendColor: String = "#FFFFFF",
     val blendOpacity: Int = 0,
     val highlight: Boolean = true,
+    val syncHyperLight: Boolean = false,
 ) {
     val isCustom: Boolean get() = type.isCustom
 
@@ -79,6 +80,7 @@ internal data class IslandMaterialConfig(
         put("blendColor", blendColor)
         put("blendOpacity", blendOpacity)
         put("highlight", highlight)
+        put("syncHyperLight", syncHyperLight)
     }
 
     companion object {
@@ -120,6 +122,7 @@ internal data class IslandMaterialConfig(
                 blendOpacity = if (softSchema < 2 && type == IslandMaterialType.SoftGlass) 0
                     else integer("blendOpacity", 0, 0..100),
                 highlight = json.optBoolean("highlight", true),
+                syncHyperLight = json.optBoolean("syncHyperLight", false),
             )
         }
 

@@ -22,6 +22,7 @@ internal data class SoftGlassConfig(
     val backgroundBrightness: Double,
     val tintColor: Int,
     val highlight: Boolean,
+    val syncHyperLight: Boolean,
 ) {
     companion object {
         fun fromJson(
@@ -58,6 +59,7 @@ internal data class SoftGlassConfig(
                 backgroundBrightness = value("backgroundBrightness", 0.04),
                 tintColor = tintColor,
                 highlight = highlight,
+                syncHyperLight = json.optBoolean("syncHyperLight", false),
             )
         }
 

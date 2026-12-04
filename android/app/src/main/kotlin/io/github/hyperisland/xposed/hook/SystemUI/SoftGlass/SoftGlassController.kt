@@ -3,6 +3,7 @@ package io.github.hyperisland.xposed.hook.SystemUI.SoftGlass
 import io.github.hyperisland.xposed.diagnostics.profiledHook
 import io.github.hyperisland.xposed.diagnostics.IslandPerformanceMonitor
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.lifecycle.IslandStateResolver
+import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.model.IslandType
 import io.github.hyperisland.xposed.utils.WeakMemberCache
 import io.github.hyperisland.xposed.ConfigManager
 import io.github.hyperisland.xposed.hook.StatusBarTextColorHook
@@ -21,6 +22,7 @@ import android.os.Handler
 import android.os.Looper
 import java.lang.ref.WeakReference
 import io.github.hyperisland.xposed.log
+import io.github.hyperisland.xposed.logDebug
 import io.github.hyperisland.xposed.logWarn
 import io.github.libxposed.api.XposedModule
 import java.lang.reflect.Method
@@ -55,8 +57,14 @@ internal object SoftGlassController {
     private val detachListeners = Collections.synchronizedMap(
         WeakHashMap<View, View.OnAttachStateChangeListener>(),
     )
-    private val appliedConfigs = Collections.synchronizedMap(WeakHashMap<View, SoftGlassConfig>())
+    private data class AppliedMaterial(val type: IslandType, val config: SoftGlassConfig)
+
+    private val appliedConfigs = Collections.synchronizedMap(WeakHashMap<View, AppliedMaterial>())
     private val retireHandler = Handler(Looper.getMainLooper())
+    private val hyperLight = HyperLightSoftGlassSource(retireHandler) {
+        refreshHyperLightViews { it.config.takeIf(SoftGlassConfig::syncHyperLight) }
+    }
+    private var hyperLightEnabledTypes = emptyList<IslandType>()
     @Volatile private var sceneReflectionLighten: Double? = null
     private val sceneBrightnessRefresh = Runnable { refreshSceneBrightness() }
     private data class Retirement(
@@ -264,7 +272,7 @@ internal object SoftGlassController {
                 appliedWindowRadii.remove(root)
                 recordSamplerRequest(root, requested, keepForSoft, systemWindowBlurRoots, retainedWindowBlurRoots)
                 if (requested || keepForSoft) {
-                    currentRenderingConfig(root)?.let { updateWindowRadius(root, it.blurRadius) }
+                    currentRenderingConfig(root)?.let { updateWindowRadius(root, it) }
                 }
                 recordSamplingState("window-blur:$requested/$keepForSoft", root)
                 diagnose("window-blur requested=$requested kept=$keepForSoft", root)
@@ -353,22 +361,27 @@ internal object SoftGlassController {
         )?.let { method ->
             module.profiledHook("SoftGlassController", method).intercept { chain ->
                 val view = chain.args.getOrNull(0) as? View
-                val config = view?.let(appliedConfigs::get)
+                val config = view?.let(appliedConfigs::get)?.config
                 if (view != null && config != null && managedViews.contains(view)) {
                     val source = chain.args.getOrNull(1) as? FloatArray
-                    return@intercept chain.proceed(
-                        arrayOf(view, customizeParams(source ?: baseParams(runtimeFor(view)), config)),
-                    )
+                    return@intercept writeParams(view, source ?: baseParams(runtimeFor(view)), config) {
+                        chain.proceed(arrayOf(view, it))
+                    }
                 }
                 chain.proceed()
             }
         }
     }
 
-    fun apply(view: View, config: SoftGlassConfig): Boolean = runCatching {
+    fun apply(view: View, type: IslandType, config: SoftGlassConfig): Boolean = runCatching {
         cancelRetirement(view)
-        val binding = runtimeFor(view) ?: return@runCatching false
+        val binding = runtimeFor(view)
+        if (binding == null) {
+            if (config.syncHyperLight) hyperLight.reportRendererUnavailable(type, "Bionics binding missing")
+            return@runCatching false
+        }
         if (!isSystemBionicsActive(view)) {
+            if (config.syncHyperLight) hyperLight.reportRendererUnavailable(type, "system Bionics inactive")
             diagnose("apply inactive", view)
             release(view)
             return@runCatching false
@@ -380,7 +393,7 @@ internal object SoftGlassController {
         ) ?: return@runCatching false
         val setGlass = findMethod(view.javaClass, "setMiGlass", FloatArray::class.java)
             ?: return@runCatching false
-        if (managedViews.contains(view) && appliedConfigs[view] == config) {
+        if (managedViews.contains(view) && appliedConfigs[view]?.config == config) {
             // Same config, but the material must still be re-committed. Replacing the expanded
             // notification child (new message) can reset the View's RenderNode material, which
             // drops the edge-refraction/reflection channels until the next full apply. Re-apply
@@ -402,9 +415,11 @@ internal object SoftGlassController {
         binding.setViewMode.invoke(null, view, 1)
         binding.clearBlend.invoke(null, view)
         setMaterial.invoke(view, 1)
-        setGlass.invoke(view, customizeParams(baseParams(binding), config))
+        if (config.syncHyperLight) hyperLight.start(view.context)
+        writeParams(view, baseParams(binding), config) { setGlass.invoke(view, it) }
+        if (config.syncHyperLight) hyperLight.reportApplied(type)
         view.background = null
-        appliedConfigs[view] = config
+        appliedConfigs[view] = AppliedMaterial(type, config)
         diagnose("apply submitted", view)
         view.invalidate()
         true
@@ -442,7 +457,7 @@ internal object SoftGlassController {
         renderingViews.add(view)
         ensureWindowBlur(view)
         ensurePassWindowBlur(view)
-        appliedConfigs[view]?.let { updateWindowRadius(view, it.blurRadius) }
+        appliedConfigs[view]?.let { updateWindowRadius(view, it.config) }
         findWindowView(view)?.let { root ->
             recordSamplingState("begin-rendering:${view.javaClass.simpleName}", root)
         }
@@ -684,18 +699,25 @@ internal object SoftGlassController {
     }
 
     /** Bionics blur strength is a window property, not one of the 42 shader parameters. */
-    private fun updateWindowRadius(source: View, radius: Int) {
+    private fun updateWindowRadius(source: View, config: SoftGlassConfig) {
         val root = findWindowView(source) ?: return
-        val small = radius.coerceIn(0, 100)
+        val snapshot = hyperLightSnapshot(config)
+        val small = if (snapshot != null) {
+            (SYSTEM_SMALL_BLUR_RADIUS * snapshot.blurPercent + 50) / 100
+        } else {
+            config.blurRadius.coerceIn(0, 100)
+        }
         if (appliedWindowRadii[root] == small) return
-        val big = (small * 10).coerceIn(0, 1000)
         runCatching {
-            findMethod(
+            val method = findMethod(
                 root.javaClass,
                 "setMiGlassBlurRadius",
                 Int::class.javaPrimitiveType!!,
                 Int::class.javaPrimitiveType!!,
-            )?.invoke(root, small, big)
+            ) ?: return
+            HyperLightSoftGlassSource.submit(root, snapshot != null) {
+                method.invoke(root, small, small * 10)
+            }
             appliedWindowRadii[root] = small
         }.onFailure { error ->
             logWarn("$TAG blur radius unavailable: ${error.message}")
@@ -725,6 +747,7 @@ internal object SoftGlassController {
             .filter { it.isShown && findWindowView(it) === root }
             .maxByOrNull(View::getAlpha)
             ?.let(appliedConfigs::get)
+            ?.config
     }
 
     private fun samplingValue(root: View, name: String): Any? = runCatching {
@@ -858,6 +881,47 @@ internal object SoftGlassController {
         view.removeOnAttachStateChangeListener(listener)
     }
 
+    fun refreshHyperLightSettings(
+        enabled: Boolean,
+        configFor: (IslandType) -> SoftGlassConfig?,
+    ) {
+        val types = if (enabled) IslandType.entries.filter { configFor(it)?.syncHyperLight == true } else emptyList()
+        if (types != hyperLightEnabledTypes) {
+            hyperLightEnabledTypes = types
+            if (types.isNotEmpty()) {
+                logDebug(HyperLightSoftGlassSource.LOG_TAG) { "enabled: islands=${types.joinToString()}" }
+            }
+        }
+        if (!enabled) hyperLight.stop()
+        refreshHyperLightViews { applied ->
+            configFor(applied.type)?.takeIf { config ->
+                config != applied.config && (config.syncHyperLight || applied.config.syncHyperLight)
+            }
+        }
+    }
+
+    // Real and fake slots share the same active registry. Re-submit without acquiring
+    // sampling or canceling the retirement of an outgoing slot.
+    private fun refreshHyperLightViews(configFor: (AppliedMaterial) -> SoftGlassConfig?) {
+        val targets = synchronized(appliedConfigs) { appliedConfigs.entries.map { it.key to it.value } }
+        val roots = mutableSetOf<View>()
+        targets.forEach { (view, applied) ->
+            val config = configFor(applied) ?: return@forEach
+            if (!view.isAttachedToWindow || !isManaged(view)) return@forEach
+            if (config.syncHyperLight) hyperLight.start(view.context)
+            val appliedShader = reapplyShader(view, config)
+            if (config.syncHyperLight && hyperLight.snapshot != null) {
+                if (appliedShader) hyperLight.reportApplied(applied.type)
+                else hyperLight.reportRendererUnavailable(applied.type, "shader update failed")
+            }
+            appliedConfigs[view] = AppliedMaterial(applied.type, config)
+            if (view in renderingViews) findWindowView(view)?.let(roots::add)
+        }
+        roots.forEach { root ->
+            currentRenderingConfig(root)?.let { updateWindowRadius(root, it) }
+        }
+    }
+
     private data class StockViewState(
         val background: Drawable?,
         val outlineProvider: ViewOutlineProvider?,
@@ -883,15 +947,36 @@ internal object SoftGlassController {
         // Real and fake slots share this registry. Re-submit only the shader parameters,
         // keeping their original configs and all rendering/sampling retirement leases intact.
         val targets = synchronized(appliedConfigs) { appliedConfigs.entries.map { it.key to it.value } }
-        targets.forEach { (view, config) ->
+        targets.forEach { (view, applied) ->
             if (!view.isAttachedToWindow || !isManaged(view)) return@forEach
-            val binding = runtimeFor(view) ?: return@forEach
-            runCatching {
-                findMethod(view.javaClass, "setMiGlass", FloatArray::class.java)
-                    ?.invoke(view, customizeParams(baseParams(binding), config))
-                view.invalidate()
-            }
+            reapplyShader(view, applied.config)
         }
+    }
+
+    private fun reapplyShader(view: View, config: SoftGlassConfig): Boolean {
+        val binding = runtimeFor(view) ?: return false
+        return runCatching {
+            val method = findMethod(view.javaClass, "setMiGlass", FloatArray::class.java) ?: return false
+            writeParams(view, baseParams(binding), config) { method.invoke(view, it) }
+            view.invalidate()
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun hyperLightSnapshot(config: SoftGlassConfig): HyperLightSoftGlassSource.Snapshot? =
+        if (config.syncHyperLight) hyperLight.snapshot else null
+
+    private inline fun <T> writeParams(
+        view: View,
+        source: FloatArray,
+        config: SoftGlassConfig,
+        write: (FloatArray) -> T,
+    ): T {
+        val external = hyperLightSnapshot(config) ?: return write(customizeParams(source, config))
+        val params = external.tune(source)
+        sceneReflectionLighten?.let { params[23] = scaleParam(source[23], it, 10f) }
+        applyHighlightSetting(params, config)
+        return HyperLightSoftGlassSource.submit(view, true) { write(params) }
     }
 
     private fun baseParams(binding: RuntimeBinding?): FloatArray = binding?.params?.clone() ?: floatArrayOf(
@@ -904,9 +989,7 @@ internal object SoftGlassController {
     private fun customizeParams(source: FloatArray, config: SoftGlassConfig): FloatArray {
         val params = source.clone()
         fun scale(index: Int, configured: Double, divisor: Float = 100f) {
-            val original = params[index]
-            params[index] = if (original == 0f) configured.toFloat()
-            else original * (1f + configured.toFloat() / divisor)
+            params[index] = scaleParam(params[index], configured, divisor)
         }
         // Match HyperLight's native light adjustment: original * (1 + value / 10).
         scale(4, config.softLight, divisor = 10f)
@@ -926,10 +1009,7 @@ internal object SoftGlassController {
         scale(33, config.backgroundSaturation)
         scale(34, config.backgroundBrightness)
         scale(35, config.burn)
-        if (!config.highlight) {
-            params[24] = 0f
-            params[28] = 0f
-        }
+        applyHighlightSetting(params, config)
         // Xiaomi's expanded token also mixes a fixed white inner layer through channels 15/16.
         // Keeping it after clearing the RGB tint is what makes the island look opaque gray.
         params[15] = 0f
@@ -948,6 +1028,16 @@ internal object SoftGlassController {
             params[14] = 0f
         }
         return params
+    }
+
+    private fun scaleParam(original: Float, configured: Double, divisor: Float): Float =
+        if (original == 0f) configured.toFloat() else original * (1f + configured.toFloat() / divisor)
+
+    private fun applyHighlightSetting(params: FloatArray, config: SoftGlassConfig) {
+        if (!config.highlight) {
+            params[24] = 0f
+            params[28] = 0f
+        }
     }
 
     private fun findMethod(clazz: Class<*>, name: String, vararg types: Class<*>): Method? {

@@ -879,6 +879,8 @@
     <string name="material_highlight_glass">高光玻璃</string>
     <string name="liquid_glass">液态玻璃</string>
     <string name="material_soft_glass">柔光玻璃</string>
+    <string name="material_sync_hyperlight">同步 HyperLight 配置</string>
+    <string name="material_sync_hyperlight_summary">实时跟随 HyperLight 的柔光参数和模糊。HyperLight 不可用或未开启柔光时，使用下方设置。</string>
     <string name="material_following_type">玻璃类型：%1$s</string>
     <string name="material_blur_section">模糊</string>
     <string name="material_blur">模糊强度</string>

@@ -103,6 +103,7 @@ object IslandBlurHook : BaseHook() {
         StatusBarTextColorHook.addReadableTintListener(sceneTintListener)
         SoftGlassController.requestSceneBrightnessRefresh()
         configStore.reload()
+        if (configStore.anyHyperLightSync) mainHandler.post { refreshHyperLightSettings() }
         hookPlugin(module, param.defaultClassLoader)
         HookUtils.hookDynamicClassLoaders(module, ClassLoader.getSystemClassLoader()) { classLoader ->
             hookPlugin(module, classLoader)
@@ -114,11 +115,18 @@ object IslandBlurHook : BaseHook() {
         SoftGlassController.requestSceneBrightnessRefresh()
         mainHandler.post {
             refreshTrackedSoftGlassViews()
+            refreshHyperLightSettings()
             outerBlurRegistry.onConfigChanged()
         }
         mainHandler.removeCallbacks(refreshRunnable)
         if (configStore.anyMaterialEnabled) {
             mainHandler.postDelayed(refreshRunnable, 80L)
+        }
+    }
+
+    private fun refreshHyperLightSettings() {
+        SoftGlassController.refreshHyperLightSettings(configStore.anyHyperLightSync) { type ->
+            materialForType(type).takeIf { it.type == MaterialType.SOFT }?.softGlass
         }
     }
 
@@ -265,7 +273,7 @@ object IslandBlurHook : BaseHook() {
                 val realOwner = contentViewBeforeUpdate?.javaClass?.name != FAKE_CONTENT_VIEW_CLASS
                 var directSoftApplied = false
                 var deferredSoftCommit = false
-                val result = if (view != null && materialBeforeUpdate?.type == MaterialType.SOFT) {
+                val result = if (view != null && typeBeforeUpdate != null && materialBeforeUpdate?.type == MaterialType.SOFT) {
                     if (staleBeforeUpdate || hiddenPreparation) {
                         // Hidden preparation must not acquire a full-size RenderNode crop.
                         // An already-managed outgoing card may still be drawing its collapse,
@@ -292,6 +300,7 @@ object IslandBlurHook : BaseHook() {
                         // Same lifecycle edge as Gaussian, different renderer implementation.
                         directSoftApplied = SoftGlassController.apply(
                             view,
+                            typeBeforeUpdate,
                             materialBeforeUpdate.softGlass,
                         )
                         if (directSoftApplied) null else chain.proceed()
@@ -960,7 +969,7 @@ object IslandBlurHook : BaseHook() {
             backgroundViewField.get(contentView) as? View
         }.getOrNull()
         val nativeReady = SoftGlassController.isManaged(target) ||
-            SoftGlassController.apply(target, material.softGlass)
+            SoftGlassController.apply(target, type, material.softGlass)
         if (nativeReady) {
             SoftGlassController.beginRendering(target)
             if (backgroundView != null) {

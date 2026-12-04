@@ -411,6 +411,14 @@ private fun MaterialStateContent(
                         items = types.map { materialTypeLabel(it) },
                         selectedIndex = types.indexOf(effective.type).coerceAtLeast(0),
                     ) { index -> onTypeChange(types[index]) }
+                    if (config.type == IslandMaterialType.SoftGlass) {
+                        PreferenceSwitch(
+                            title = stringResource(R.string.material_sync_hyperlight),
+                            summary = stringResource(R.string.material_sync_hyperlight_summary),
+                            icon = null,
+                            checked = config.syncHyperLight,
+                        ) { onConfigChange(config.copy(syncHyperLight = it)) }
+                    }
                 }
             }
         }
