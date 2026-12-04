@@ -8,6 +8,13 @@ import ReleaseHistory from './.vitepress/components/ReleaseHistory.vue'
 
 <div class="changelog-source" hidden>
 
+# V3.3.5(2026-12-04)
+## 功能
+- 新增宠物岛
+- 新增隐私岛独立岛模式
+- 新增锁屏允许自动展开（适用于解锁岛）
+
+
 # V3.3.4(2026-12-02)
 ## 功能
 - 新增隐私权限上岛
