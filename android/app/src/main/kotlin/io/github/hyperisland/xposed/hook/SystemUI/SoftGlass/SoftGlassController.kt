@@ -973,8 +973,9 @@ internal object SoftGlassController {
         write: (FloatArray) -> T,
     ): T {
         val external = hyperLightSnapshot(config) ?: return write(customizeParams(source, config))
-        val params = external.tune(source)
-        sceneReflectionLighten?.let { params[23] = scaleParam(source[23], it, 10f) }
+        // HyperLight offsets are relative to its own material. The island token has a
+        // zero inner-bottom base, different tint channels and stronger background saturation.
+        val params = external.tune(sceneReflectionLighten?.toFloat())
         applyHighlightSetting(params, config)
         return HyperLightSoftGlassSource.submit(view, true) { write(params) }
     }

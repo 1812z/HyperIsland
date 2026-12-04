@@ -3,7 +3,6 @@ package io.github.hyperisland.xposed.hook.SystemUI.SoftGlass
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Bundle
@@ -13,6 +12,7 @@ import android.view.View
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.model.IslandType
 import io.github.hyperisland.xposed.logDebug
 import io.github.hyperisland.xposed.utils.HookUtils
+import io.github.hyperisland.utils.HyperLightCompatibility
 
 internal class HyperLightSoftGlassSource(
     private val mainHandler: Handler,
@@ -72,10 +72,12 @@ internal class HyperLightSoftGlassSource(
     private inner class Session(private val context: Context) {
         private val resolver = context.contentResolver
         private var observing = false
+        private var versionProblem: String? = null
         private var lastStatus: String? = null
         private var reportedLiveUpdate = false
         private val refresh = Runnable {
             val result = runCatching {
+                versionProblem?.let { error(it) }
                 resolver.call(CALL_URI, "get_snapshot", null, null)?.let(Snapshot::fromBundle)
                     ?: error("provider returned no snapshot")
             }
@@ -117,15 +119,10 @@ internal class HyperLightSoftGlassSource(
         }
 
         fun start() {
-            val filter = IntentFilter().apply {
-                addAction(Intent.ACTION_PACKAGE_ADDED)
-                addAction(Intent.ACTION_PACKAGE_REMOVED)
-                addAction(Intent.ACTION_PACKAGE_REPLACED)
-                addDataScheme("package")
-                addDataSchemeSpecificPart(PACKAGE_NAME, android.os.PatternMatcher.PATTERN_LITERAL)
-            }
             runCatching {
-                context.registerReceiver(packageReceiver, filter, null, worker, Context.RECEIVER_NOT_EXPORTED)
+                context.registerReceiver(
+                    packageReceiver, HyperLightCompatibility.packageChanges(), null, worker, Context.RECEIVER_NOT_EXPORTED,
+                )
             }
             connect()
         }
@@ -137,7 +134,13 @@ internal class HyperLightSoftGlassSource(
 
         private fun connect() {
             disconnect()
-            observing = runCatching { resolver.registerContentObserver(NOTIFY_URI, false, observer) }.isSuccess
+            versionProblem = when (HyperLightCompatibility.check(context)) {
+                HyperLightCompatibility.Missing -> "HyperLight is not installed"
+                HyperLightCompatibility.Unsupported -> "requires HyperLight 1.2.5 or later"
+                HyperLightCompatibility.Supported -> null
+            }
+            observing = versionProblem == null &&
+                runCatching { resolver.registerContentObserver(NOTIFY_URI, false, observer) }.isSuccess
             worker.post(refresh)
         }
 
@@ -147,38 +150,55 @@ internal class HyperLightSoftGlassSource(
         }
     }
 
-    internal class Snapshot private constructor(
+    internal class Snapshot(
         private val mask: Long,
         private val offsets: FloatArray,
+        private val base: FloatArray,
         val blurPercent: Int,
         val revision: Long,
         val versionCode: Int,
     ) {
-        fun tune(base: FloatArray): FloatArray = base.copyOf(PARAM_COUNT).also { params ->
+        init {
+            require(mask ushr PARAM_COUNT == 0L) { "invalid slot_mask" }
+            require(offsets.size == PARAM_COUNT) { "invalid slot_offsets length (${offsets.size})" }
+            require(offsets.all { it in -50f..50f }) { "slot_offsets contain out-of-range values" }
+            require(base.size == PARAM_COUNT) { "invalid unified_base_params length (${base.size})" }
+            require(base.all { it.isFinite() }) { "unified_base_params contain non-finite values" }
+            require(blurPercent in 0..200) { "invalid glass_blur_percent ($blurPercent)" }
+        }
+
+        fun tune(reflectionLightenOverride: Float? = null): FloatArray = base.copyOf().also { params ->
             for (index in params.indices) {
                 if (mask and (1L shl index) == 0L) continue
-                val value = params[index]
-                val offset = offsets[index]
-                params[index] = if (value == 0f) offset else value * (1f + offset / 10f)
+                params[index] = applyOffset(base[index], offsets[index])
+            }
+            reflectionLightenOverride?.let {
+                params[REFLECTION_LIGHTEN] = applyOffset(base[REFLECTION_LIGHTEN], it)
             }
         }
 
+        private fun applyOffset(base: Float, offset: Float): Float =
+            if (base == 0f) offset else base * (1f + offset / 10f)
+
         fun matches(other: Snapshot?): Boolean = other != null &&
-            mask == other.mask && blurPercent == other.blurPercent && offsets.contentEquals(other.offsets)
+            mask == other.mask && blurPercent == other.blurPercent &&
+            offsets.contentEquals(other.offsets) && base.contentEquals(other.base)
 
         companion object {
+            private const val REFLECTION_LIGHTEN = 23
+
             fun fromBundle(bundle: Bundle): Snapshot {
                 val version = bundle.getInt("api_version", -1)
                 require(version == 1) { "unsupported API version ($version)" }
                 require(bundle.getBoolean("soft_glass_enabled")) { "HyperLight soft glass is off" }
-                val mask = bundle.getLong("slot_mask", -1)
-                val offsets = requireNotNull(bundle.getFloatArray("slot_offsets")) { "slot_offsets missing" }
-                val blur = bundle.getInt("glass_blur_percent", -1)
-                require(mask ushr PARAM_COUNT == 0L) { "invalid slot_mask" }
-                require(offsets.size == PARAM_COUNT) { "invalid slot_offsets length (${offsets.size})" }
-                require(offsets.all { it in -50f..50f }) { "slot_offsets contain out-of-range values" }
-                require(blur in 0..200) { "invalid glass_blur_percent ($blur)" }
-                return Snapshot(mask, offsets, blur, bundle.getLong("revision"), bundle.getInt("hl_version_code"))
+                return Snapshot(
+                    mask = bundle.getLong("slot_mask", -1),
+                    offsets = requireNotNull(bundle.getFloatArray("slot_offsets")) { "slot_offsets missing" },
+                    base = requireNotNull(bundle.getFloatArray("unified_base_params")) { "unified_base_params missing" },
+                    blurPercent = bundle.getInt("glass_blur_percent", -1),
+                    revision = bundle.getLong("revision"),
+                    versionCode = bundle.getInt("hl_version_code"),
+                )
             }
         }
     }
@@ -186,10 +206,9 @@ internal class HyperLightSoftGlassSource(
     companion object {
         const val LOG_TAG = "HyperIsland[HyperLightSync]"
         private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
-        private const val PACKAGE_NAME = "com.kiminonawa.HyperLight"
         private const val PARAM_COUNT = 42
         private const val EXTERNAL_MANAGED_TAG = 0x484C5347
-        private val CALL_URI = Uri.parse("content://$PACKAGE_NAME.provider.softglass")
+        private val CALL_URI = Uri.parse("content://${HyperLightCompatibility.PACKAGE_NAME}.provider.softglass")
         private val NOTIFY_URI = Uri.withAppendedPath(CALL_URI, "snapshot")
 
         inline fun <T> submit(view: View, synced: Boolean, write: () -> T): T {

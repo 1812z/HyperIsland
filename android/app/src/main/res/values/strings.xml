@@ -874,7 +874,9 @@
     <string name="liquid_glass">Liquid glass</string>
     <string name="material_soft_glass">Soft glass</string>
     <string name="material_sync_hyperlight">Sync HyperLight settings</string>
-    <string name="material_sync_hyperlight_summary">Follow HyperLight’s soft-glass settings and blur. Use the settings below when HyperLight is unavailable or its soft glass is off.</string>
+    <string name="material_sync_hyperlight_summary">Follow HyperLight’s soft-glass settings in real time. Use the settings below if they can’t be retrieved.</string>
+    <string name="material_sync_hyperlight_missing">Check whether HyperLight is installed</string>
+    <string name="material_sync_hyperlight_version">Requires HyperLight 1.2.5 or later</string>
     <string name="material_following_type">Glass type: %1$s</string>
     <string name="material_blur_section">Blur</string>
     <string name="material_blur">Blur strength</string>
