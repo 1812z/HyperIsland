@@ -36,6 +36,8 @@ import android.widget.RemoteViews
 import io.github.hyperisland.R
 import io.github.hyperisland.utils.IslandBehaviorConfig
 import io.github.hyperisland.utils.KEEP_ISLAND_MASTER_KEY
+import io.github.hyperisland.utils.PrivacyDotScope
+import io.github.hyperisland.utils.PrivacyIslandMode
 import io.github.hyperisland.utils.PrivacyIslandOptions
 import io.github.hyperisland.utils.PrivacyIslandSide
 import io.github.hyperisland.xposed.ConfigManager
@@ -105,6 +107,8 @@ object KeepIslandHook : BaseHook() {
 
     private const val KEEP_ISLAND_NOTIF_ID = 0x4B494B49
 
+    private const val PRIVACY_ISLAND_NOTIF_ID = 0x50524956
+    private const val PRIVACY_ISLAND_CHANNEL = "privacy_island"
     private const val KEEP_ISLAND_CHANNEL = "keep_island"
 
     const val ACTION_REFRESH_KEEP_ISLAND =
@@ -149,6 +153,17 @@ object KeepIslandHook : BaseHook() {
     @Volatile
     private var privacyTakeover: PrivacyTakeover? = null
 
+    // A null value means the independent island is not currently posted.
+    private var independentIslandExpanded: Boolean? = null
+    private val emptyPrivacyIslandIcon by lazy {
+        Icon.createWithBitmap(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888))
+    }
+    private val removeIndependentPrivacyIsland = Runnable {
+        appContext?.let { context ->
+            if (independentIslandExpanded != null) IslandDispatcher.cancel(context, PRIVACY_ISLAND_NOTIF_ID)
+        }
+        independentIslandExpanded = null
+    }
     private var privacyPhaseRunnable: Runnable? = null
 
     private var restoreRunnable: Runnable? = null
@@ -282,8 +297,12 @@ object KeepIslandHook : BaseHook() {
         val current = privacyTakeover
         if (selectedAccess.categories.isEmpty()) {
             // Leave a short access visible for the full takeover duration.
-            if (current != null && !current.expanded) cancelPrivacyTakeover(restore = true)
-        } else if (started && canTakeOverKeepIsland(context)) {
+            if (current?.expanded == true) {
+                syncPrivacyDot()
+            } else if (current != null) {
+                cancelPrivacyTakeover(restore = true, fadeDot = true)
+            }
+        } else if (started && (privacyOptions.mode == PrivacyIslandMode.INDEPENDENT || canTakeOverKeepIsland(context))) {
             showPrivacyTakeover(context)
         } else {
             renderPrivacyTakeover(context, expanded = current?.expanded == true)
@@ -298,17 +317,21 @@ object KeepIslandHook : BaseHook() {
         val enabled = ConfigManager.getBoolean(PrivacyIslandOptions.ENABLED_KEY, false) &&
                 !next.needsKeepIsland(ConfigManager.getBoolean(KEEP_ISLAND_MASTER_KEY, true))
         if (next == privacyOptions && enabled == privacyEnabled) return
+        val modeChanged = next.mode != privacyOptions.mode
+        if (modeChanged) cancelPrivacyTakeover(restore = refreshContent)
         privacyEnabled = enabled
         privacyOptions = next
-        PrivacyDotOverlay.setScope(next.dotScope)
         privacyAccess = observedPrivacyAccess.forPermissions(next.permissions)
         if (!enabled || privacyAccess.categories.isEmpty()) {
             cancelPrivacyTakeover(restore = refreshContent)
             return
         }
         val context = appContext ?: return
-        val current = privacyTakeover
-        renderPrivacyTakeover(context, expanded = current?.expanded == true, refreshContent = refreshContent)
+        if (modeChanged && next.mode == PrivacyIslandMode.INDEPENDENT) {
+            showPrivacyTakeover(context)
+        } else {
+            renderPrivacyTakeover(context, expanded = privacyTakeover?.expanded == true, refreshContent = refreshContent)
+        }
     }
 
     /** 只有常驻岛真的在显示时才接管：被真实通知挤掉、横屏隐藏、息屏都直接跳过。 */
@@ -329,9 +352,7 @@ object KeepIslandHook : BaseHook() {
             privacyPhaseRunnable = null
             val ctx = appContext ?: return@Runnable
             if (privacyAccess.categories.isEmpty()) {
-                privacyTakeover = null
-                updateKeepIslandContent(ctx, force = true)
-                syncPrivacyDot()
+                cancelPrivacyTakeover(restore = true)
             } else {
                 renderPrivacyTakeover(ctx, expanded = false)
             }
@@ -370,7 +391,7 @@ object KeepIslandHook : BaseHook() {
         if (!showExpanded) cancelPrivacyPhase()
         val iconSide = if (showExpanded) privacyOptions.iconSide else PrivacyIslandSide.HIDDEN
         val iconStrip = if (iconSide != PrivacyIslandSide.HIDDEN) createPrivacyIcon(context, categories) else null
-        privacyTakeover = PrivacyTakeover(
+        val takeover = PrivacyTakeover(
             categories = categories,
             expanded = showExpanded,
             icon = when {
@@ -383,28 +404,85 @@ object KeepIslandHook : BaseHook() {
             color = categories.last().color,
             texts = texts.first.ifBlank { " " } to texts.second,
         )
-        if (refreshContent && (showExpanded || wasExpanded)) updateKeepIslandContent(context, force = true)
+        privacyTakeover = takeover
+        if (privacyOptions.mode == PrivacyIslandMode.INDEPENDENT) {
+            updateIndependentPrivacyIsland(context, takeover)
+        } else if (refreshContent && (showExpanded || wasExpanded)) {
+            updateKeepIslandContent(context, force = true)
+        }
         syncPrivacyDot()
         diag { "privacy takeover categories=$categories expanded=$showExpanded pkg=$packageName" }
     }
 
+    private fun updateIndependentPrivacyIsland(context: Context, takeover: PrivacyTakeover) {
+        mainHandler.removeCallbacks(removeIndependentPrivacyIsland)
+        if (!takeover.expanded && independentIslandExpanded == false) return
+
+        val request = IslandRequest(
+            title = takeover.texts.first,
+            content = takeover.texts.second.ifBlank { " " },
+            icon = takeover.icon ?: emptyPrivacyIslandIcon,
+            bigIslandLeftImage = takeover.leftIconStrip,
+            bigIslandRightImage = takeover.rightIconStrip,
+            notifId = PRIVACY_ISLAND_NOTIF_ID,
+            timeoutSecs = Int.MAX_VALUE,
+            firstFloat = false,
+            enableFloat = false,
+            showNotification = false,
+            preserveStatusBarSmallIcon = false,
+            isOngoing = true,
+            showIslandIcon = takeover.leftIconStrip != null,
+            sourcePackage = "io.github.hyperisland",
+            sourceChannelId = PRIVACY_ISLAND_CHANNEL,
+            highlightColor = takeover.color.takeIf { takeover.expanded },
+            showLeftHighlightColor = takeover.texts.first.isNotBlank(),
+            showRightHighlightColor = takeover.texts.second.isNotBlank(),
+            islandOnly = true,
+            updatable = independentIslandExpanded != null,
+        )
+        if (IslandDispatcher.post(context, request)) independentIslandExpanded = takeover.expanded
+    }
+
     private fun syncPrivacyDot() {
         val takeover = privacyTakeover
-        val showDot = takeover != null && !takeover.expanded && privacyEnabled
-        if (!showDot) {
+        val access = privacyAccess.dotAccess
+        val side = privacyOptions.dotSide
+        if (!privacyEnabled || access == null || takeover == null ||
+            (takeover.expanded && takeover.hasContentOn(side))
+        ) {
             PrivacyDotOverlay.setColor(null)
             return
         }
-        PrivacyDotOverlay.setColor(privacyAccess.dotAccess?.let { Color.parseColor(it.color) }, privacyOptions.dotSide)
+        val host = when (privacyOptions.mode) {
+            PrivacyIslandMode.ATTACHED -> PrivacyDotHost.KEEP_ISLAND
+            PrivacyIslandMode.INDEPENDENT -> PrivacyDotHost.INDEPENDENT_ISLAND
+        }
+        PrivacyDotOverlay.setColor(
+            color = Color.parseColor(access.color),
+            side = side,
+            primaryHost = host,
+            showOnOtherIslands = !takeover.expanded && privacyOptions.dotScope == PrivacyDotScope.ALL_ISLANDS,
+        )
     }
 
-    private fun cancelPrivacyTakeover(restore: Boolean) {
+    private fun cancelPrivacyTakeover(restore: Boolean, fadeDot: Boolean = false) {
         cancelPrivacyPhase()
-        val wasExpanded = privacyTakeover?.expanded == true
+        val wasExpanded = attachedPrivacyTakeover()?.expanded == true
         privacyTakeover = null
         PrivacyDotOverlay.setColor(null)
+        mainHandler.removeCallbacks(removeIndependentPrivacyIsland)
+        if (independentIslandExpanded != null) {
+            if (fadeDot) {
+                mainHandler.postDelayed(removeIndependentPrivacyIsland, PrivacyDotOverlay.ANIMATION_DURATION_MS)
+            } else {
+                removeIndependentPrivacyIsland.run()
+            }
+        }
         if (restore && wasExpanded) appContext?.let { updateKeepIslandContent(it, force = true) }
     }
+
+    private fun attachedPrivacyTakeover(): PrivacyTakeover? =
+        privacyTakeover.takeIf { privacyOptions.mode == PrivacyIslandMode.ATTACHED }
 
     private fun createPrivacyIcon(context: Context, categories: List<PrivacyAccess>): Icon {
         val resources = context.resources
@@ -698,10 +776,19 @@ object KeepIslandHook : BaseHook() {
         closeHandoff = null
     }
 
-    internal fun isKeepIslandKey(key: String): Boolean {
-        val parts = key.split('|', limit = 4)
-        return parts.getOrNull(1) == "com.android.systemui" &&
-                parts.getOrNull(2)?.toIntOrNull() == KEEP_ISLAND_NOTIF_ID
+    internal fun isKeepIslandKey(key: String): Boolean =
+        privacyDotHost(key) == PrivacyDotHost.KEEP_ISLAND
+
+    internal fun privacyDotHost(key: String): PrivacyDotHost =
+        privacyDotHost(key.split('|', limit = 4))
+
+    private fun privacyDotHost(parts: List<String>): PrivacyDotHost {
+        if (parts.getOrNull(1) != "com.android.systemui") return PrivacyDotHost.OTHER
+        return when (parts.getOrNull(2)?.toIntOrNull()) {
+            KEEP_ISLAND_NOTIF_ID -> PrivacyDotHost.KEEP_ISLAND
+            PRIVACY_ISLAND_NOTIF_ID -> PrivacyDotHost.INDEPENDENT_ISLAND
+            else -> PrivacyDotHost.OTHER
+        }
     }
 
     private fun hookApplicationOnCreate(module: XposedModule, param: PackageLoadedParam) {
@@ -864,7 +951,7 @@ object KeepIslandHook : BaseHook() {
 
     private fun postKeepIsland(context: android.content.Context, restore: Boolean) {
         try {
-            val takeover = privacyTakeover
+            val takeover = attachedPrivacyTakeover()
             val takeoverExpanded = takeover?.expanded == true
             val configuredHighlight = profileString(PREF_KEY_HIGHLIGHT_COLOR, "")
                 .takeIf { it.isNotBlank() }
@@ -951,7 +1038,7 @@ object KeepIslandHook : BaseHook() {
     ) {
         if (!posted || !shouldPostKeepNotification()) return
         if (defaultDisplayState(context) == Display.STATE_OFF) return
-        val takeover = privacyTakeover
+        val takeover = attachedPrivacyTakeover()
         val takeoverExpanded = takeover?.expanded == true
         val texts = if (takeoverExpanded) takeover.texts else resolveKeepIslandTexts()
         try {
@@ -1966,7 +2053,7 @@ object KeepIslandHook : BaseHook() {
             autoHideTrackingEnabled = false
             lastContentUpdateSignature = null
             cachedPanelFocusContent = null
-            if (privacyInstalled) {
+            if (privacyInstalled && privacyOptions.mode == PrivacyIslandMode.ATTACHED) {
                 if (privacyEnabled && privacyAccess.categories.isNotEmpty()) {
                     renderPrivacyTakeover(context, expanded = false, refreshContent = false)
                 } else {
@@ -2142,6 +2229,12 @@ object KeepIslandHook : BaseHook() {
             get() = iconStrip.takeIf { iconSide == PrivacyIslandSide.RIGHT }
         val focusText: String
             get() = listOf(texts.first, texts.second).filter { it.isNotBlank() }.joinToString(" · ")
+
+        fun hasContentOn(side: PrivacyIslandSide): Boolean = when (side) {
+            PrivacyIslandSide.LEFT -> leftIconStrip != null || texts.first.isNotBlank()
+            PrivacyIslandSide.RIGHT -> rightIconStrip != null || texts.second.isNotBlank()
+            PrivacyIslandSide.HIDDEN -> true
+        }
     }
 
     private data class PanelPalette(

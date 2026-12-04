@@ -266,8 +266,15 @@
     <string name="privacy_island_customization">Customize Privacy Island</string>
     <string name="privacy_island_permission_name">Show permission names</string>
     <string name="privacy_island_application_name">Show app name</string>
+    <string name="privacy_island_display_mode">Display mode</string>
+    <string name="privacy_island_mode_attached">Attached mode</string>
+    <string name="privacy_island_mode_attached_summary">Attach privacy indicators to other islands</string>
+    <string name="privacy_island_mode_independent">Independent mode</string>
+    <string name="privacy_island_mode_independent_summary">Show a separate privacy island</string>
+    <string name="privacy_island_dot_position">Position</string>
+    <string name="privacy_island_dot_scope_independent">Independent island only</string>
     <string name="privacy_island_dot">Privacy dot</string>
-    <string name="privacy_island_dot_scope">Privacy dot visibility</string>
+    <string name="privacy_island_dot_scope">Visibility</string>
     <string name="privacy_island_dot_scope_keep">Always-on island only</string>
     <string name="privacy_island_dot_scope_all">All islands</string>
     <string name="privacy_island_icon">Privacy icons</string>

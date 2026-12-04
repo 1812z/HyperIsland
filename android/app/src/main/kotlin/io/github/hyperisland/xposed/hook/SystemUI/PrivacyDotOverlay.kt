@@ -10,11 +10,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
-import io.github.hyperisland.utils.PrivacyDotScope
 import io.github.hyperisland.utils.PrivacyIslandSide
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
+
+internal enum class PrivacyDotHost { KEEP_ISLAND, INDEPENDENT_ISLAND, OTHER }
 
 /**
  * 隐私圆点叠加层。
@@ -27,29 +28,33 @@ internal object PrivacyDotOverlay {
     private const val MIN_DIAMETER_DP = 4f
     private const val MAX_DIAMETER_DP = 12f
     private const val MAX_AREAS = 128
-    private const val ANIMATION_DURATION_MS = 180L
+    const val ANIMATION_DURATION_MS = 180L
 
-    private data class Appearance(val color: Int, val side: PrivacyIslandSide)
-    private data class Frame(val appearance: Appearance, val alpha: Float)
+    private data class Appearance(
+        val color: Int,
+        val side: PrivacyIslandSide,
+        val primaryHost: PrivacyDotHost,
+        val showOnOtherIslands: Boolean,
+    )
+
+    private data class Frame(val appearance: Appearance, val alpha: Float, val otherIslandsAlpha: Float)
 
     private var target: Appearance? = null
     private var frame: Frame? = null
-    private var scope = PrivacyDotScope.KEEP_ISLAND
     private var animator: ValueAnimator? = null
     private val colorEvaluator = ArgbEvaluator()
     private val dots = Collections.synchronizedMap(WeakHashMap<FrameLayout, WeakReference<PrivacyDotView>>())
 
-    fun setColor(color: Int?, side: PrivacyIslandSide = PrivacyIslandSide.RIGHT) {
-        val next = color?.let { Appearance(it, side) }
+    fun setColor(
+        color: Int?,
+        side: PrivacyIslandSide = PrivacyIslandSide.RIGHT,
+        primaryHost: PrivacyDotHost = PrivacyDotHost.KEEP_ISLAND,
+        showOnOtherIslands: Boolean = false,
+    ) {
+        val next = color?.let { Appearance(it, side, primaryHost, showOnOtherIslands) }
         if (target == next) return
         target = next
         transitionToTarget()
-    }
-
-    fun setScope(next: PrivacyDotScope) {
-        if (scope == next) return
-        scope = next
-        updateDots()
     }
 
     private fun transitionToTarget() {
@@ -59,14 +64,19 @@ internal object PrivacyDotOverlay {
 
         val current = frame
         val next = target
-        if (current != null && current.appearance.side != next?.side) {
-            // Finish fading the old side before drawing the dot on the new side.
-            animate(current, current.copy(alpha = 0f)) {
+        if (current != null &&
+            (current.appearance.side != next?.side || current.appearance.primaryHost != next.primaryHost)
+        ) {
+            // Finish fading the old dot before moving it.
+            animate(current, current.copy(alpha = 0f, otherIslandsAlpha = 0f)) {
                 drawFrame(null)
                 transitionToTarget()
             }
         } else if (next != null) {
-            animate(current ?: Frame(next, 0f), Frame(next, 1f))
+            animate(
+                current ?: Frame(next, 0f, 0f),
+                Frame(next, 1f, if (next.showOnOtherIslands) 1f else 0f),
+            )
         }
     }
 
@@ -86,6 +96,7 @@ internal object PrivacyDotOverlay {
                     Frame(
                         to.appearance.copy(color = color),
                         from.alpha + (to.alpha - from.alpha) * fraction,
+                        from.otherIslandsAlpha + (to.otherIslandsAlpha - from.otherIslandsAlpha) * fraction,
                     ),
                 )
             }
@@ -115,7 +126,7 @@ internal object PrivacyDotOverlay {
         }
     }
 
-    fun attach(area: FrameLayout, side: PrivacyIslandSide, keepIsland: Boolean?) {
+    fun attach(area: FrameLayout, side: PrivacyIslandSide, host: PrivacyDotHost?) {
         val dot = synchronized(dots) {
             val existing = dots[area]?.get()
             if (existing != null && existing.parent === area) {
@@ -128,22 +139,25 @@ internal object PrivacyDotOverlay {
                 }
             }
         }
-        if (keepIsland != null) dot.keepIsland = keepIsland
+        if (host != null) dot.host = host
         apply(area, dot)
     }
 
     private fun apply(area: FrameLayout, dot: PrivacyDotView, refreshSize: Boolean = true) {
         val current = frame
-        if (current == null || current.appearance.side != dot.side ||
-            (scope == PrivacyDotScope.KEEP_ISLAND && !dot.keepIsland)
-        ) {
+        if (current == null || current.appearance.side != dot.side) {
+            dot.visibility = View.GONE
+            return
+        }
+        val alpha = if (dot.host == current.appearance.primaryHost) current.alpha else current.otherIslandsAlpha
+        if (alpha <= 0f) {
             dot.visibility = View.GONE
             return
         }
 
         if (refreshSize || dot.visibility != View.VISIBLE) updateSize(area, dot)
         dot.setDotColor(current.appearance.color)
-        dot.alpha = current.alpha
+        dot.alpha = alpha
         dot.visibility = View.VISIBLE
     }
 
@@ -180,7 +194,7 @@ internal object PrivacyDotOverlay {
     }
 
     private class PrivacyDotView(context: android.content.Context, val side: PrivacyIslandSide) : View(context) {
-        var keepIsland = false
+        var host = PrivacyDotHost.OTHER
         private val circle = GradientDrawable().apply { shape = GradientDrawable.OVAL }
         private var dotColor: Int? = null
 

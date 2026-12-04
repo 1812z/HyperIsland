@@ -31,6 +31,7 @@ import io.github.hyperisland.compose.page.settings.extensions.rememberHookScopeA
 import io.github.hyperisland.compose.service.KeepIslandService
 import io.github.hyperisland.utils.KEEP_ISLAND_MASTER_KEY
 import io.github.hyperisland.utils.PrivacyDotScope
+import io.github.hyperisland.utils.PrivacyIslandMode
 import io.github.hyperisland.utils.PrivacyIslandOptions
 import io.github.hyperisland.utils.PrivacyIslandSide
 import io.github.hyperisland.utils.PrivacyPermission
@@ -89,6 +90,13 @@ internal fun PrivacyIslandPage(
         item {
             SectionTitle(stringResource(R.string.privacy_island_customization))
             AppCard(modifier = Modifier.fillMaxWidth()) {
+                PreferenceDropdown(
+                    title = stringResource(R.string.privacy_island_display_mode),
+                    summary = stringResource(options.mode.summaryRes),
+                    icon = null,
+                    items = PrivacyIslandMode.entries.map { stringResource(it.labelRes) },
+                    selectedIndex = options.mode.ordinal,
+                ) { index -> update(options.copy(mode = PrivacyIslandMode.entries[index])) }
                 SidePreference(
                     title = stringResource(R.string.privacy_island_icon),
                     choices = listOf(PrivacyIslandSide.HIDDEN, PrivacyIslandSide.LEFT, PrivacyIslandSide.RIGHT),
@@ -104,20 +112,6 @@ internal fun PrivacyIslandPage(
                     choices = listOf(PrivacyIslandSide.HIDDEN, PrivacyIslandSide.RIGHT, PrivacyIslandSide.LEFT),
                     selected = options.applicationNameSide,
                 ) { side -> update(options.moveApplicationName(side)) }
-                SidePreference(
-                    title = stringResource(R.string.privacy_island_dot),
-                    choices = listOf(PrivacyIslandSide.LEFT, PrivacyIslandSide.RIGHT),
-                    selected = options.dotSide,
-                ) { side -> update(options.copy(dotSide = side)) }
-                PreferenceDropdown(
-                    title = stringResource(R.string.privacy_island_dot_scope),
-                    summary = if (options.needsKeepIsland(keepIslandEnabled.value)) {
-                        stringResource(R.string.privacy_island_keep_required)
-                    } else null,
-                    icon = null,
-                    items = PrivacyDotScope.entries.map { stringResource(it.labelRes) },
-                    selectedIndex = options.dotScope.ordinal,
-                ) { index -> update(options.copy(dotScope = PrivacyDotScope.entries[index])) }
                 ArrowPreference(
                     title = stringResource(R.string.privacy_island_permission_types),
                     insideMargin = SettingsItemMargin,
@@ -135,6 +129,25 @@ internal fun PrivacyIslandPage(
                     },
                     onClick = { permissionDraft = options.permissions },
                 )
+            }
+        }
+        item {
+            SectionTitle(stringResource(R.string.privacy_island_dot))
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                SidePreference(
+                    title = stringResource(R.string.privacy_island_dot_position),
+                    choices = listOf(PrivacyIslandSide.LEFT, PrivacyIslandSide.RIGHT),
+                    selected = options.dotSide,
+                ) { side -> update(options.copy(dotSide = side)) }
+                PreferenceDropdown(
+                    title = stringResource(R.string.privacy_island_dot_scope),
+                    summary = if (options.needsKeepIsland(keepIslandEnabled.value)) {
+                        stringResource(R.string.privacy_island_keep_required)
+                    } else null,
+                    icon = null,
+                    items = PrivacyDotScope.entries.map { stringResource(it.labelRes(options.mode)) },
+                    selectedIndex = options.dotScope.ordinal,
+                ) { index -> update(options.copy(dotScope = PrivacyDotScope.entries[index])) }
             }
         }
     }

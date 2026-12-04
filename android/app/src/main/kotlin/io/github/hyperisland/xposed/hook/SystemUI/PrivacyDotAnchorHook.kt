@@ -98,10 +98,10 @@ object PrivacyDotAnchorHook : BaseHook() {
                     if (ConfigManager.getBoolean(PrivacyIslandOptions.ENABLED_KEY, false)) {
                         runCatching {
                             val root = getView.invoke(chain.thisObject) as? View
-                            val keepIsland = chain.args.getOrNull(1)?.let { data ->
-                                isKeepIslandData(data, getKey, getExtras)
+                            val host = chain.args.getOrNull(1)?.let { data ->
+                                resolveDotHost(data, getKey, getExtras)
                             }
-                            attachToIslandAreas(root, keepIsland)
+                            attachToIslandAreas(root, host)
                         }.onFailure { logWarn(module, "privacy dot attach failed: ${it.message}") }
                     }
                     result
@@ -109,7 +109,7 @@ object PrivacyDotAnchorHook : BaseHook() {
             }
     }
 
-    private fun attachToIslandAreas(root: View?, keepIsland: Boolean?) {
+    private fun attachToIslandAreas(root: View?, host: PrivacyDotHost?) {
         val area = root?.parent as? FrameLayout ?: return
         val container = area.parent as? LinearLayout ?: return
         if (container.childCount != 3) return
@@ -118,16 +118,16 @@ object PrivacyDotAnchorHook : BaseHook() {
         val left = container.getChildAt(0) as? FrameLayout ?: return
         val right = container.getChildAt(2) as? FrameLayout ?: return
         if (area !== left && area !== right) return
-        PrivacyDotOverlay.attach(left, PrivacyIslandSide.LEFT, keepIsland)
-        PrivacyDotOverlay.attach(right, PrivacyIslandSide.RIGHT, keepIsland)
+        PrivacyDotOverlay.attach(left, PrivacyIslandSide.LEFT, host)
+        PrivacyDotOverlay.attach(right, PrivacyIslandSide.RIGHT, host)
     }
 
-    private fun isKeepIslandData(data: Any, getKey: Method?, getExtras: Method?): Boolean {
+    private fun resolveDotHost(data: Any, getKey: Method?, getExtras: Method?): PrivacyDotHost {
         val key = runCatching { getKey?.invoke(data) as? String }.getOrNull()
-        if (key != null && '|' in key) return KeepIslandHook.isKeepIslandKey(key)
+        if (key != null && '|' in key) return KeepIslandHook.privacyDotHost(key)
         val sbn = runCatching {
             (getExtras?.invoke(data) as? Bundle)?.getParcelable("miui.sbn", StatusBarNotification::class.java)
         }.getOrNull()
-        return sbn != null && KeepIslandHook.isKeepIslandKey(sbn.key)
+        return sbn?.key?.let(KeepIslandHook::privacyDotHost) ?: PrivacyDotHost.OTHER
     }
 }

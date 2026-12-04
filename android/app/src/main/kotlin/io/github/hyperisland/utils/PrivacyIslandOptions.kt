@@ -16,9 +16,20 @@ internal enum class PrivacyPermission(val storageValue: String, val labelRes: In
     MICROPHONE("microphone", R.string.privacy_island_microphone),
 }
 
-internal enum class PrivacyDotScope(val storageValue: String, val labelRes: Int) {
-    KEEP_ISLAND("keep", R.string.privacy_island_dot_scope_keep),
-    ALL_ISLANDS("all", R.string.privacy_island_dot_scope_all),
+internal enum class PrivacyIslandMode(val storageValue: String, val labelRes: Int, val summaryRes: Int) {
+    ATTACHED("attached", R.string.privacy_island_mode_attached, R.string.privacy_island_mode_attached_summary),
+    INDEPENDENT("independent", R.string.privacy_island_mode_independent, R.string.privacy_island_mode_independent_summary),
+}
+
+internal enum class PrivacyDotScope(val storageValue: String) {
+    PRIMARY_ISLAND("keep"),
+    ALL_ISLANDS("all");
+
+    fun labelRes(mode: PrivacyIslandMode): Int = when {
+        this == ALL_ISLANDS -> R.string.privacy_island_dot_scope_all
+        mode == PrivacyIslandMode.INDEPENDENT -> R.string.privacy_island_dot_scope_independent
+        else -> R.string.privacy_island_dot_scope_keep
+    }
 }
 
 internal data class PrivacyIslandOptions(
@@ -27,7 +38,8 @@ internal data class PrivacyIslandOptions(
     val dotSide: PrivacyIslandSide = PrivacyIslandSide.RIGHT,
     val permissions: Set<PrivacyPermission> = PrivacyPermission.entries.toSet(),
     val iconSide: PrivacyIslandSide = PrivacyIslandSide.LEFT,
-    val dotScope: PrivacyDotScope = PrivacyDotScope.KEEP_ISLAND,
+    val dotScope: PrivacyDotScope = PrivacyDotScope.PRIMARY_ISLAND,
+    val mode: PrivacyIslandMode = PrivacyIslandMode.ATTACHED,
 ) {
     fun movePermissionName(side: PrivacyIslandSide): PrivacyIslandOptions = copy(
         permissionNameSide = side,
@@ -56,7 +68,7 @@ internal data class PrivacyIslandOptions(
         iconSide != PrivacyIslandSide.HIDDEN || texts.first.isNotBlank() || texts.second.isNotBlank()
 
     fun needsKeepIsland(keepIslandEnabled: Boolean): Boolean =
-        dotScope == PrivacyDotScope.KEEP_ISLAND && !keepIslandEnabled
+        mode == PrivacyIslandMode.ATTACHED && dotScope == PrivacyDotScope.PRIMARY_ISLAND && !keepIslandEnabled
 
     fun encode(): String = listOf(
         permissionNameSide.storageValue,
@@ -65,6 +77,7 @@ internal data class PrivacyIslandOptions(
         PrivacyPermission.entries.filter { it in permissions }.joinToString(",") { it.storageValue },
         iconSide.storageValue,
         dotScope.storageValue,
+        mode.storageValue,
     ).joinToString("|")
 
     companion object {
@@ -72,7 +85,7 @@ internal data class PrivacyIslandOptions(
         const val KEY = "pref_keep_island_privacy_options"
 
         fun decode(raw: String): PrivacyIslandOptions {
-            val values = raw.split('|', limit = 6)
+            val values = raw.split('|', limit = 7)
             fun side(index: Int, fallback: PrivacyIslandSide): PrivacyIslandSide =
                 PrivacyIslandSide.entries.firstOrNull { it.storageValue == values.getOrNull(index) }
                     ?: fallback
@@ -88,7 +101,9 @@ internal data class PrivacyIslandOptions(
                     .ifEmpty { PrivacyPermission.entries.toSet() },
                 iconSide = side(4, PrivacyIslandSide.LEFT),
                 dotScope = PrivacyDotScope.entries.firstOrNull { it.storageValue == values.getOrNull(5) }
-                    ?: PrivacyDotScope.KEEP_ISLAND,
+                    ?: PrivacyDotScope.PRIMARY_ISLAND,
+                mode = PrivacyIslandMode.entries.firstOrNull { it.storageValue == values.getOrNull(6) }
+                    ?: PrivacyIslandMode.ATTACHED,
             )
         }
     }
