@@ -43,7 +43,9 @@ import io.github.hyperisland.xposed.hook.SystemUI.notification.GenericProgressHo
 import io.github.hyperisland.xposed.hook.SystemUI.notification.proxy.ProxyNotificationActionHook
 import io.github.hyperisland.xposed.hook.SystemUI.notification.proxy.ProxySourceHeadsUpSuppressHook
 import io.github.hyperisland.xposed.hook.SystemUI.extensions.WifiTileDisconnectHook
+import io.github.hyperisland.xposed.hook.SystemUI.extensions.StatusBarScrollToTopHook.StatusBarScrollToTopMode
 import io.github.hyperisland.xposed.hook.SystemUI.extensions.PrivacyDotDisableHook
+import io.github.hyperisland.xposed.hook.SystemUI.extensions.StatusBarScrollToTopHook
 import io.github.hyperisland.xposed.hook.SystemUI.extensions.BluetoothUnlockToastHook
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.IslandBackgroundHook
 import io.github.hyperisland.xposed.hook.SystemUI.geometry.IslandDimenHook
@@ -158,6 +160,12 @@ class HyperIslandModule : XposedModule() {
                 SingleIslandDispatchHook.init(this, param)
                 KeepIslandHook.init(this, param)
                 CatIslandHook.init(this, param)
+                val scrollToTopMode = StatusBarScrollToTopMode.fromStoredValue(
+                    ConfigManager.getString(StatusBarScrollToTopMode.KEY, StatusBarScrollToTopMode.SYSTEM.storedValue),
+                )
+                if (scrollToTopMode != StatusBarScrollToTopMode.SYSTEM) {
+                    StatusBarScrollToTopHook.init(this, param)
+                }
                 if (ConfigManager.getBoolean("pref_wifi_tile_disconnect_only", false)) {
                     WifiTileDisconnectHook.init(this, param)
                 }

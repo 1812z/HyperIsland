@@ -1215,4 +1215,8 @@
     <string name="debug_burn_in_direction_down">вниз</string>
     <string name="material_media_section">Карточка медиа</string>
     <string name="material_media_background_override">Переопределять фон карточки медиа</string>
+    <string name="ext_status_bar_scroll_to_top">Прокрутка вверх через строку состояния</string>
+    <string name="ext_status_bar_scroll_double_tap">Двойное нажатие</string>
+    <string name="ext_status_bar_scroll_disabled">Отключено</string>
+    <string name="ext_status_bar_scroll_long_press">Долгое нажатие</string>
 </resources>

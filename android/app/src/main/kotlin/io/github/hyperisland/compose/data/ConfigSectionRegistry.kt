@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import io.github.hyperisland.R
 import io.github.hyperisland.pet.CatDenSettings
 import io.github.hyperisland.utils.PrivacyIslandOptions
+import io.github.hyperisland.xposed.hook.SystemUI.extensions.StatusBarScrollToTopHook.StatusBarScrollToTopMode
 import io.github.hyperisland.compose.theme.PREF_CARD_GLASS_BLUR_RADIUS
 import io.github.hyperisland.compose.theme.PREF_GLASS_EFFECTS_ENABLED
 import io.github.hyperisland.compose.theme.PREF_NAVIGATION_BAR_GLASS_BLUR_RADIUS
@@ -351,6 +352,11 @@ internal val ConfigSectionGroups: List<ConfigSection> = listOf(
                         id = "ext_focus_unlock",
                         titleRes = R.string.ext_unlock_all_focus,
                         exactKeys = listOf("pref_unlock_all_focus"),
+                    ),
+                    ConfigSection(
+                        id = "ext_status_bar_scroll_to_top",
+                        titleRes = R.string.ext_status_bar_scroll_to_top,
+                        exactKeys = listOf(StatusBarScrollToTopMode.KEY),
                     ),
                     ConfigSection(
                         id = "ext_disable_status_bar_privacy_dot",

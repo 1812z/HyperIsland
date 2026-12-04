@@ -1466,4 +1466,8 @@
     <string name="pet_motion_direction">Directional look</string>
     <string name="pet_model_import_folder">Import from folder</string>
     <string name="pet_model_invalid_folder">Import failed. Select the pet folder containing pet.json and its spritesheet</string>
+    <string name="ext_status_bar_scroll_to_top">Status bar scroll-to-top behavior</string>
+    <string name="ext_status_bar_scroll_double_tap">Double tap</string>
+    <string name="ext_status_bar_scroll_disabled">Disabled</string>
+    <string name="ext_status_bar_scroll_long_press">Long press</string>
 </resources>

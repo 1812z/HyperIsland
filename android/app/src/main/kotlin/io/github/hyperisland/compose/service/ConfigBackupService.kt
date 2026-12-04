@@ -26,6 +26,7 @@ import io.github.hyperisland.pet.CatDenSettings
 import io.github.hyperisland.utils.IslandBehaviorConfig
 import io.github.hyperisland.utils.IslandMediaBackgroundConfig
 import io.github.hyperisland.utils.SoftGlassSceneBrightnessConfig
+import io.github.hyperisland.xposed.hook.SystemUI.extensions.StatusBarScrollToTopHook.StatusBarScrollToTopMode
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -95,6 +96,9 @@ internal object ConfigBackupService {
                     SoftGlassSceneBrightnessConfig.BRIGHTNESS_KEY -> SoftGlassSceneBrightnessConfig.brightness(
                         (value as? Number)?.toLong() ?: throw InvalidConfigException(),
                     )
+                    StatusBarScrollToTopMode.KEY -> StatusBarScrollToTopMode.fromStoredValue(
+                        value as? String ?: throw InvalidConfigException(),
+                    ).storedValue
                     IslandBehaviorConfig.STYLE_KEY -> IslandBehaviorConfig.style(
                         value as? String ?: throw InvalidConfigException(),
                     )

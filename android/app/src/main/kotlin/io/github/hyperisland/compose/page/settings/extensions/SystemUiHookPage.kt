@@ -18,12 +18,15 @@ import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppActionTextButton
 import io.github.hyperisland.compose.component.AppCard
 import io.github.hyperisland.compose.component.AppDialog
+import io.github.hyperisland.compose.component.PreferenceDropdown
 import io.github.hyperisland.compose.component.PreferenceSlider
 import io.github.hyperisland.compose.component.PreferenceSwitch
 import io.github.hyperisland.compose.component.SectionTitle
 import io.github.hyperisland.compose.component.SettingsAction
 import io.github.hyperisland.compose.data.FlutterPrefsRepository
 import io.github.hyperisland.compose.data.rememberBooleanPreference
+import io.github.hyperisland.compose.data.rememberStringPreference
+import io.github.hyperisland.xposed.hook.SystemUI.extensions.StatusBarScrollToTopHook.StatusBarScrollToTopMode
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -65,6 +68,12 @@ internal fun SystemUiHookPage(
         prefs,
         KEY_DISABLE_STATUS_BAR_PRIVACY_DOT,
         false,
+    )
+
+    val scrollToTopMode = rememberStringPreference(
+        prefs,
+        StatusBarScrollToTopMode.KEY,
+        StatusBarScrollToTopMode.SYSTEM.storedValue,
     )
 
     val applySmoothIsland: (Boolean) -> Unit = { value ->
@@ -202,6 +211,27 @@ internal fun SystemUiHookPage(
                     if (actions.request(value, listOf(PKG_SYSTEM_UI), scopeFailed)) {
                         disableBleUnlockToast.value = value
                         prefs.putBoolean(KEY_DISABLE_BLE_UNLOCK_TOAST, value)
+                        actions.show(restartRequired)
+                    }
+                }
+                PreferenceDropdown(
+                    title = stringResource(R.string.ext_status_bar_scroll_to_top),
+                    summary = null,
+                    icon = null,
+                    items = listOf(
+                        stringResource(R.string.follow_system),
+                        stringResource(R.string.ext_status_bar_scroll_double_tap),
+                        stringResource(R.string.ext_status_bar_scroll_disabled),
+                        stringResource(R.string.ext_status_bar_scroll_long_press),
+                    ),
+                    selectedIndex = StatusBarScrollToTopMode.fromStoredValue(scrollToTopMode.value).ordinal,
+                ) { index ->
+                    val mode = StatusBarScrollToTopMode.entries[index]
+                    if (mode.storedValue != scrollToTopMode.value &&
+                        actions.request(mode != StatusBarScrollToTopMode.SYSTEM, listOf(PKG_SYSTEM_UI), scopeFailed)
+                    ) {
+                        scrollToTopMode.value = mode.storedValue
+                        prefs.putString(StatusBarScrollToTopMode.KEY, mode.storedValue)
                         actions.show(restartRequired)
                     }
                 }
