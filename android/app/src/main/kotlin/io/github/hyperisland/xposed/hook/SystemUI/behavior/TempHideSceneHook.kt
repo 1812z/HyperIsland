@@ -53,7 +53,12 @@ internal class TempHideSceneHook(controllerClass: Class<*>) {
     private val iconsVisible = flag("getShowNotificationIcons")
     private val statusBarViewVisible = flag("getStatusBarViewShowing")
     private val statusBarDisappeared = flag("getStatusBarDisappearance")
-    private val immerseIsland = flag("getImmerseIslandShow")
+    // OS3 has no immersive-island exception to status-bar disappearance.
+    private val immerseIsland = try {
+        flag("getImmerseIslandShow")
+    } catch (_: NoSuchMethodException) {
+        null
+    }
     private val screenPinning = flag("getScreenPinning")
     private val miPlay = flag("getMiPlayShow")
     private val desktopAnimating = flag("getDeskTopAnimating")
@@ -139,56 +144,32 @@ internal class TempHideSceneHook(controllerClass: Class<*>) {
         return hooks.size
     }
 
-    fun installAutoExpandWithHiding(module: XposedModule): Int = installLockscreenAutoExpand(module).size
+    fun installAutoExpandWithHiding(module: XposedModule): Int {
+        installLockscreenAutoExpand(module)
+        return 1
+    }
 
-    private fun installLockscreenAutoExpand(module: XposedModule): List<HookHandle> {
-        val appearance = method(stateClass, "getNotificationAppearance")
-        val appearanceFlow = appearance.returnType
-        require(appearanceFlow.isInterface)
+    private fun installLockscreenAutoExpand(module: XposedModule): HookHandle {
         val canExpand = method(
             viewClass, "canExpanded", Boolean::class.javaPrimitiveType!!, View::class.java, String::class.java,
         )
+        val commonUtils = viewClass.classLoader!!.loadClass("miui.systemui.util.CommonUtils")
+        val isTablet = method(commonUtils, "getIS_TABLET").invoke(commonUtils.getField("INSTANCE").get(null)) as Boolean
         runCatching { module.deoptimize(canExpand) }
-        val expansionState = ThreadLocal<Any>()
-        val appearanceHook = module.profiledHook(OWNER, appearance).intercept { chain ->
-            val flow = chain.proceed() ?: return@intercept null
-            if (expansionState.get() !== chain.thisObject) return@intercept flow
-            // Shadow only the value seen by canExpanded, leaving the native StateFlow intact.
+        return module.profiledHook(OWNER, canExpand).intercept { chain ->
+            // Newer plugins cast the appearance flow to its concrete class inside canExpanded.
+            // Let the plugin read its own flow and override only a shade-based rejection.
+            val original = chain.proceed()
+            if (original != false || !ready || chain.args.firstOrNull() != true ||
+                chain.args.getOrNull(1) !is View || !ConfigManager.getBoolean(PREF_ALLOW_LOCKSCREEN_AUTO_EXPAND, false)
+            ) return@intercept original
+
             runCatching {
-                Proxy.newProxyInstance(appearanceFlow.classLoader, arrayOf(appearanceFlow)) { _, method, args ->
-                    if (method.name == "getValue" && method.parameterCount == 0) false
-                    else try {
-                        method.invoke(flow, *(args ?: emptyArray()))
-                    } catch (error: InvocationTargetException) {
-                        throw error.targetException
-                    }
-                }
-            }.getOrDefault(flow)
-        }
-        try {
-            val expansionHook = module.profiledHook(OWNER, canExpand).intercept { chain ->
-                if (!ready || chain.args.firstOrNull() != true || chain.args.getOrNull(1) == null ||
-                    !ConfigManager.getBoolean(PREF_ALLOW_LOCKSCREEN_AUTO_EXPAND, false)
-                ) return@intercept chain.proceed()
-                val state = runCatching {
-                    val state = getState.invoke(getViewController.invoke(chain.thisObject))!!
-                    state.takeIf {
-                        interactive(it) && !controlCenter(it) && !controlCenterSwiped(it) &&
-                            shadeExpanded(it) && activeScene(it, window(it)) == Scene.LOCK_SCREEN
-                    }
-                }.getOrNull() ?: return@intercept chain.proceed()
-                val previousState = expansionState.get()
-                expansionState.set(state)
-                try {
-                    chain.proceed()
-                } finally {
-                    if (previousState == null) expansionState.remove() else expansionState.set(previousState)
-                }
-            }
-            return listOf(appearanceHook, expansionHook)
-        } catch (error: Throwable) {
-            runCatching { appearanceHook.unhook() }
-            throw error
+                val state = getState.invoke(getViewController.invoke(chain.thisObject))!!
+                interactive(state) && !controlCenter(state) && !controlCenterSwiped(state) &&
+                    shadeExpanded(state) && activeScene(state, window(state)) == Scene.LOCK_SCREEN &&
+                    !(isTablet && miPlay(state))
+            }.getOrDefault(false)
         }
     }
 
@@ -198,7 +179,7 @@ internal class TempHideSceneHook(controllerClass: Class<*>) {
             val window = knownWindow ?: window(state)
             if (!interactive(state) || controlCenter(state) || controlCenterSwiped(state) ||
                 miPlay(state) || screenPinning(state) || desktopAnimating(state) || kidSpace(state) ||
-                (statusBarDisappeared(state) && !immerseIsland(state)) ||
+                (statusBarDisappeared(state) && immerseIsland?.invoke(state) != true) ||
                 (!statusBarViewVisible(state) && (window.statusBarViewExplicitlyHidden || iconsVisible(state)))
             ) return null
 
