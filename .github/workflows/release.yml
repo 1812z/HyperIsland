@@ -240,10 +240,7 @@ jobs:
           # Release 标题
           name: HyperIsland v${{ steps.version.outputs.version_name }}
           # Release 描述信息（包含更新日志）
-          body: |
-            ${{ steps.changelog.outputs.content }}
-
-            [Corresponding source · GPLv3](${{ github.server_url }}/${{ github.repository }}/archive/${{ github.sha }}.zip)
+          body: ${{ steps.changelog.outputs.content }}
           # 要上传到 Release 的文件
           files: HyperIsland-v${{ steps.version.outputs.version_name }}.apk
           # 不作为草稿发布（直接发布）
