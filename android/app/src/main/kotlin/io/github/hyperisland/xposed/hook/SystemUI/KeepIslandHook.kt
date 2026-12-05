@@ -34,7 +34,7 @@ import android.view.Surface
 import android.view.View
 import android.widget.RemoteViews
 import io.github.hyperisland.R
-import io.github.hyperisland.utils.IslandBehaviorConfig
+import io.github.hyperisland.xposed.hook.SystemUI.behavior.SingleIslandDispatchHook
 import io.github.hyperisland.utils.KEEP_ISLAND_MASTER_KEY
 import io.github.hyperisland.utils.PrivacyDotScope
 import io.github.hyperisland.utils.PrivacyIslandMode
@@ -542,14 +542,9 @@ object KeepIslandHook : BaseHook() {
         log(module) { "onInit pkg=${param.packageName}" }
         registerIslandVisibilityListener()
         hookApplicationOnCreate(module, param)
-        if (IslandBehaviorConfig.style(ConfigManager.getString(
-                IslandBehaviorConfig.STYLE_KEY, IslandBehaviorConfig.DEFAULT,
-            )) != IslandBehaviorConfig.SINGLE
-        ) {
-            hookAppCloseHandoff(module, param.defaultClassLoader)
-            HookUtils.hookDynamicClassLoaders(module, ClassLoader.getSystemClassLoader()) { loader ->
-                hookAppCloseHandoff(module, loader)
-            }
+        hookAppCloseHandoff(module, param.defaultClassLoader)
+        HookUtils.hookDynamicClassLoaders(module, ClassLoader.getSystemClassLoader()) { loader ->
+            hookAppCloseHandoff(module, loader)
         }
     }
 
@@ -655,7 +650,7 @@ object KeepIslandHook : BaseHook() {
             handles += module.profiledHook("KeepIslandHook", access.enterApp).intercept { chain ->
                 val result = chain.proceed()
                 val view = chain.args[0]
-                if (autoHideTrackingEnabled && view != null) {
+                if (autoHideTrackingEnabled && view != null && handoffTrackedKeys.isNotEmpty()) {
                     runCatching {
                         val key = access.key(view)
                         if (key != null && key in handoffTrackedKeys && access.isInApp(view)) {
@@ -688,7 +683,7 @@ object KeepIslandHook : BaseHook() {
             }
             handles += module.profiledHook("KeepIslandHook", access.sendEvent).intercept { chain ->
                 val event = chain.args[0]
-                if (autoHideTrackingEnabled && posted && chain.args[1] == false &&
+                if (autoHideTrackingEnabled && posted && !SingleIslandDispatchHook.isActive() && chain.args[1] == false &&
                     (event == "request_close_position" || event == "close_app_start")
                 ) {
                     val pkg = (chain.args[3] as? Bundle)?.getString("packageName")
@@ -718,7 +713,9 @@ object KeepIslandHook : BaseHook() {
     }
 
     private fun prepareCloseHandoff(access: AppCloseAccess, controller: Any, pkg: String) {
-        if (!autoHideTrackingEnabled || !posted || closeHandoff != null || appContext == null) return
+        if (SingleIslandDispatchHook.isActive() || !autoHideTrackingEnabled ||
+            !posted || closeHandoff != null || appContext == null
+        ) return
         if (!ConfigManager.getBoolean(PREF_KEY_AUTO_HIDE, true) || !profileBoolean(PREF_KEY, false) ||
             !shouldPostKeepNotification()
         ) return

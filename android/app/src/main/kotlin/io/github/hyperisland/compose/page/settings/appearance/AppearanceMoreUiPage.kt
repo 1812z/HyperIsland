@@ -1,7 +1,6 @@
 package io.github.hyperisland.compose.page.settings.appearance
 
 import androidx.annotation.StringRes
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import io.github.hyperisland.R
 import io.github.hyperisland.compose.component.AppCard
@@ -64,8 +62,6 @@ internal fun AppearanceMoreUiPage(prefs: FlutterPrefsRepository, onBack: () -> U
 
 @Composable
 private fun IslandBehaviorSection(prefs: FlutterPrefsRepository) {
-    val context = LocalContext.current
-    val restartMessage = stringResource(R.string.restart_scope_app)
     val style = rememberStringPreference(prefs, IslandBehaviorConfig.STYLE_KEY, IslandBehaviorConfig.DEFAULT)
     val color = rememberStringPreference(prefs, IslandBehaviorConfig.COLOR_KEY, IslandBehaviorConfig.FOLLOW_ISLAND)
     Column {
@@ -87,9 +83,6 @@ private fun IslandBehaviorSection(prefs: FlutterPrefsRepository) {
                 if (next != previous) {
                     prefs.setIslandBehaviorStyle(next)
                     style.value = next
-                    if (next == IslandBehaviorConfig.SINGLE || previous == IslandBehaviorConfig.SINGLE) {
-                        Toast.makeText(context, restartMessage, Toast.LENGTH_SHORT).show()
-                    }
                 }
             }
             AnimatedVisibility(

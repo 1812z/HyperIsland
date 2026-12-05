@@ -13,6 +13,8 @@ import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
 import android.view.View
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.animation.Animation
 import android.view.animation.AnimationUtils
@@ -28,7 +30,6 @@ import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
-import java.util.Collections
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -37,11 +38,18 @@ import kotlin.math.sin
 object SingleIslandDispatchHook : BaseHook() {
     private const val ROOT = "miui.systemui.dynamicisland."
     private const val MAX_VIEWS = 128
-    private val installed = Collections.newSetFromMap(WeakHashMap<Class<*>, Boolean>())
+    private const val MAX_BINDINGS = 16
+    private val main = Handler(Looper.getMainLooper())
+    private var module: XposedModule? = null
+    private var baseLoader: WeakReference<ClassLoader>? = null
+    @Volatile private var generation: Generation? = null
     private val rings = WeakHashMap<View, QueueRing>()
     private val pendingEntries = WeakHashMap<Any, QueueEntry>()
     private class OriginalClip(val bounds: Rect?)
     private val hiddenFakeClips = WeakHashMap<View, OriginalClip>()
+    private val suppressedAlphas = WeakHashMap<View, Float>()
+    private val ownAlphaWrite = ThreadLocal<View>()
+    private val bounces = WeakHashMap<View, QueueBounce>()
     @Volatile private var active = false
     @Volatile private var indicatorColor = IslandBehaviorConfig.FOLLOW_ISLAND
     @Volatile private var indicatorGapDp = IslandBehaviorConfig.INDICATOR_GAP_DEFAULT.toFloat()
@@ -58,23 +66,86 @@ object SingleIslandDispatchHook : BaseHook() {
     internal fun isActive(): Boolean = active
 
     override fun onInit(module: XposedModule, param: PackageLoadedParam) {
-        // A style change requires a scope restart: default installs no hooks or loader callbacks.
-        if (IslandBehaviorConfig.style(ConfigManager.getString(
-                IslandBehaviorConfig.STYLE_KEY, IslandBehaviorConfig.DEFAULT,
-            )) != IslandBehaviorConfig.SINGLE) return
-        if (active) return
-        active = true
-        loadIndicatorStyle()
-        bind(module, param.defaultClassLoader)
-        HookUtils.hookDynamicClassLoaders(module, ClassLoader.getSystemClassLoader()) {
-            bind(module, it)
-        }
+        this.module = module
+        baseLoader = WeakReference(param.defaultClassLoader)
+        IslandStyleHooks.onConfigChanged()
     }
 
     override fun onConfigChanged() {
-        if (!active) return
-        loadIndicatorStyle()
-        invalidateRings()
+        if (active || ConfigManager.getString(IslandBehaviorConfig.STYLE_KEY) == IslandBehaviorConfig.SINGLE) {
+            IslandStyleHooks.onConfigChanged()
+        }
+    }
+
+    internal fun setEnabled(enabled: Boolean) {
+        if (enabled) {
+            val module = module ?: return
+            loadIndicatorStyle()
+            if (generation == null) {
+                val next = Generation(module)
+                generation = next
+                active = true
+                next.start()
+            } else {
+                invalidateRings()
+            }
+        } else {
+            val previous = generation ?: return
+            generation = null
+            active = false
+            previous.close()
+        }
+    }
+
+    internal fun hasWindowAnimation(): Boolean = IslandStyleHooks.windows().any { window ->
+        phone(window) && runCatching {
+            val coordinator = window.javaClass.getMethod("getEventCoordinator").invoke(window)
+            if (coordinator == null) return@runCatching false
+            if (coordinator.javaClass.getMethod("getWindowAnimRunning").invoke(coordinator) == true) {
+                return@runCatching true
+            }
+            val contents = window.javaClass.getMethod("getContentViewList").invoke(window) as? List<*>
+            contents.orEmpty().filterIsInstance<View>().any { view ->
+                view.isShown && view.javaClass.getMethod("isAnimating").invoke(view) == true
+            }
+        }.getOrDefault(false)
+    }
+
+    private class Binding(val access: Access, val handles: List<HookHandle>)
+
+    private class Generation(val module: XposedModule) {
+        val bindings = linkedMapOf<Class<*>, Binding>()
+        private var stopObserving: (() -> Unit)? = null
+
+        fun start() {
+            stopObserving = HookUtils.observeIslandLoaders { loader ->
+                if (generation === this) {
+                    main.postAtTime({ if (generation === this) bind(this, loader) }, this, SystemClock.uptimeMillis())
+                }
+            }
+            for (window in IslandStyleHooks.windows()) {
+                window.javaClass.classLoader?.let { bind(this, it) }
+            }
+            baseLoader?.get()?.let { bind(this, it) }
+        }
+
+        fun close() {
+            stopObserving?.invoke()
+            stopObserving = null
+            main.removeCallbacksAndMessages(this)
+            bindings.values.toList().asReversed().forEach { binding -> unhook(module, binding.handles) }
+            restoreVisuals(module)
+            bindings.values.forEach { refreshWindows(module, it.access, enabling = false) }
+            bindings.clear()
+            log(module) { "disabled: single-island callbacks removed and native slots refreshed" }
+        }
+    }
+
+    private fun unhook(module: XposedModule, handles: List<HookHandle>) {
+        handles.asReversed().forEach { handle ->
+            runCatching { handle.unhook() }
+                .onFailure { logWarn(module, "single-island unhook failed: ${it.message}") }
+        }
     }
 
     private fun loadIndicatorStyle() {
@@ -104,6 +175,7 @@ object SingleIslandDispatchHook : BaseHook() {
         val fake = loader.loadClass(ROOT + "window.content.DynamicIslandContentFakeView")
         val coordinator = loader.loadClass(ROOT + "event.DynamicIslandEventCoordinator")
         val controller = loader.loadClass(ROOT + "window.DynamicIslandWindowViewController")
+        val window = loader.loadClass(IslandStyleHooks.WINDOW_CLASS)
         val delegate = loader.loadClass(ROOT + "anim.DynamicIslandAnimationDelegate")
         val touch = loader.loadClass(ROOT + "touch.domain.interactor.DynamicIslandTouchInteractor")
         private val stateClass = loader.loadClass(ROOT + "event.DynamicIslandState")
@@ -146,6 +218,16 @@ object SingleIslandDispatchHook : BaseHook() {
         private val smallCurrent = smallHandler.returnType.getMethod("getCurrent")
         private val tempCurrent = bigHandler.returnType.getMethod("getCurrentTempShow")
         private val isTempHidden = coordinator.getMethod("isTempHidden", real)
+        private val windowCoordinator = window.getMethod("getEventCoordinator")
+        private val contents = window.getMethod("getContentViewList")
+        private val animating = coordinator.getMethod("getWindowAnimRunning")
+        private val viewAnimating = base.getMethod("isAnimating")
+        private val animationController = coordinator.getMethod("getAnimationController")
+        private val publishBig = animationController.returnType
+            .getDeclaredMethod("bigIslandChangedNoAnimation", real).accessible()
+        private val publishSmall = animationController.returnType
+            .getDeclaredMethod("smallIslandChangedNoAnimation", real).accessible()
+        private val updateTouchRegion = coordinator.getDeclaredMethod("updateTouchRegion").accessible()
         private val coordinatorContext = coordinator.getDeclaredField("ctx").apply { isAccessible = true }
         private val backgroundClass = background.returnType
         val left = backgroundClass.getMethod("getActualLeft")
@@ -236,6 +318,29 @@ object SingleIslandDispatchHook : BaseHook() {
             return current.invoke(handler) === view || tempCurrent.invoke(handler) === view
         }
 
+        fun realViews(window: View): List<View> = (contents.invoke(window) as? List<*>)
+            .orEmpty().filterIsInstance<View>().filter(real::isInstance)
+
+        fun republishLayout(window: View) {
+            val c = windowCoordinator.invoke(window) ?: return
+            // A running transaction owns its target geometry through its completion callback.
+            if (animating.invoke(c) != true && realViews(window).none { it.isShown && viewAnimating.invoke(it) == true }) {
+                val controller = animationController.invoke(c) ?: return
+                val handler = bigHandler.invoke(c)
+                val primary = current.invoke(handler)
+                val secondary = smallCurrent.invoke(smallHandler.invoke(c))
+                if (tempCurrent.invoke(handler) == null) {
+                    if (primary != null && isBig(primary) && isTempHidden.invoke(c, primary) != true) {
+                        publishBig.invoke(controller, primary)
+                    }
+                    if (secondary != null && isSmall(secondary) && isTempHidden.invoke(c, secondary) != true) {
+                        publishSmall.invoke(controller, secondary)
+                    }
+                }
+            }
+            updateTouchRegion.invoke(c)
+        }
+
         fun availability(c: Any): Pair<Boolean, Boolean> {
             val next = smallCurrent.invoke(smallHandler.invoke(c))
             var right = next != null && isSmall(next) && isTempHidden.invoke(c, next) != true
@@ -258,12 +363,13 @@ object SingleIslandDispatchHook : BaseHook() {
     private fun phone(view: Any?) = (view as? View)?.context?.resources?.configuration
         ?.smallestScreenWidthDp?.let { it < 600 } == true
 
-    private fun bind(module: XposedModule, loader: ClassLoader) {
+    private fun bind(generation: Generation, loader: ClassLoader) {
         if (!HookUtils.isIslandLoaderReady(loader)) return
-        synchronized(installed) {
+        val module = generation.module
+        with(generation.bindings) {
             val base = runCatching { loader.loadClass(ROOT + "window.content.DynamicIslandBaseContentView") }
                 .getOrNull() ?: return
-            if (base in installed || installed.size >= 32) return
+            if (containsKey(base) || size >= MAX_BINDINGS) return
             val handles = mutableListOf<HookHandle>()
             runCatching {
                 val a = Access(loader)
@@ -277,10 +383,17 @@ object SingleIslandDispatchHook : BaseHook() {
                 }
                 // The stock setter also updates the background alpha. Never change fake root visibility.
                 handles += module.profiledHook("SingleIslandDispatchHook", a.setAlpha).intercept { chain ->
-                    val hide = runCatching { phone(chain.thisObject) && a.hideRoot(chain.thisObject!!) }
-                        .getOrDefault(false)
-                    val result = if (hide) chain.proceed(arrayOf(0f)) else chain.proceed()
-                    guarded(module, "small-alpha") { chain.thisObject?.let { suppressRealSmall(it, a) } }
+                    val view = chain.thisObject as? View ?: return@intercept chain.proceed()
+                    if (ownAlphaWrite.get() === view) return@intercept chain.proceed()
+                    val hide = runCatching { phone(view) && a.hideRoot(view) }.getOrDefault(false)
+                    val requested = chain.args.firstOrNull() as? Float
+                    val result = if (hide && requested != null && requested != 0f && rememberAlpha(view, requested)) {
+                        chain.proceed(arrayOf(0f))
+                    } else {
+                        forgetAlpha(view)
+                        chain.proceed()
+                    }
+                    guarded(module, "small-alpha") { suppressRealSmall(view, a) }
                     result
                 }
                 handles += module.profiledHook("SingleIslandDispatchHook", a.setState).intercept { chain ->
@@ -289,7 +402,7 @@ object SingleIslandDispatchHook : BaseHook() {
                         val view = chain.thisObject as? View ?: return@guarded
                         if (phone(view) && a.real.isInstance(view)) {
                             suppressRealSmall(view, a)
-                            if (a.hideRoot(view)) view.alpha = 0f
+                            if (a.hideRoot(view)) suppressAlpha(view)
                             suppressFakeSlot(a.fakeView.invoke(view), view, a)
                             if (!a.isQueued(view) && !a.isBig(view)) synchronized(pendingEntries) {
                                 pendingEntries.remove(view)
@@ -431,7 +544,7 @@ object SingleIslandDispatchHook : BaseHook() {
                         val owner = a.owner(fake) as? View ?: return@guarded
                         if (phone(owner)) {
                             suppressFakeSlot(fake, owner, a)
-                            if (a.hideRoot(owner)) owner.alpha = 0f
+                            if (a.hideRoot(owner)) suppressAlpha(owner)
                             attachRing(owner, a)
                             if (wasVisible && chain.args[0] == View.INVISIBLE) finishQueueEntry(owner, a)
                         }
@@ -458,10 +571,11 @@ object SingleIslandDispatchHook : BaseHook() {
                     }
                     result
                 }
-                installed.add(base)
+                put(base, Binding(a, handles))
+                refreshWindows(module, a, enabling = true)
                 log(module) { "enabled: single visible big island, stock queue and window lifecycle preserved" }
             }.onFailure { error ->
-                handles.asReversed().forEach { runCatching { it.unhook() } }
+                unhook(module, handles)
                 logFailureOnce(module, "runtime-${System.identityHashCode(base)}") {
                     "single-island runtime unsupported; hooks rolled back: ${error.message}"
                 }
@@ -475,9 +589,86 @@ object SingleIslandDispatchHook : BaseHook() {
         }
     }
 
+    private fun refreshWindows(module: XposedModule, a: Access, enabling: Boolean) {
+        IslandStyleHooks.windows().filter(a.window::isInstance).forEach { window ->
+            if (!window.isAttachedToWindow || !phone(window)) return@forEach
+            guarded(module, "refresh-window") {
+                if (enabling) {
+                    a.realViews(window).forEach { view ->
+                        if (a.hideRoot(view)) suppressAlpha(view)
+                        suppressFakeSlot(a.fakeView.invoke(view), view, a)
+                        attachRing(view, a)
+                    }
+                }
+                a.republishLayout(window)
+            }
+        }
+    }
+
+    private val alphaDetachListener = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) = Unit
+        override fun onViewDetachedFromWindow(view: View) = restoreAlpha(view)
+    }
+
+    private fun rememberAlpha(view: View, original: Float): Boolean = synchronized(suppressedAlphas) {
+        if (!suppressedAlphas.containsKey(view)) {
+            if (suppressedAlphas.size >= MAX_VIEWS) return@synchronized false
+            view.addOnAttachStateChangeListener(alphaDetachListener)
+        }
+        suppressedAlphas[view] = original
+        true
+    }
+
+    private fun forgetAlpha(view: View): Float? {
+        val original = synchronized(suppressedAlphas) { suppressedAlphas.remove(view) } ?: return null
+        view.removeOnAttachStateChangeListener(alphaDetachListener)
+        return original
+    }
+
+    private fun writeAlpha(view: View, value: Float) {
+        val previous = ownAlphaWrite.get()
+        ownAlphaWrite.set(view)
+        try {
+            view.alpha = value
+        } finally {
+            if (previous == null) ownAlphaWrite.remove() else ownAlphaWrite.set(previous)
+        }
+    }
+
+    private fun suppressAlpha(view: View) {
+        val original = view.alpha
+        if (original != 0f && rememberAlpha(view, original)) writeAlpha(view, 0f)
+    }
+
+    private fun restoreAlpha(view: View) {
+        val original = forgetAlpha(view) ?: return
+        if (view.alpha == 0f && original != 0f) writeAlpha(view, original)
+    }
+
+    private fun restoreVisuals(module: XposedModule) {
+        synchronized(pendingEntries) { pendingEntries.clear() }
+        val runningBounces = synchronized(bounces) {
+            bounces.entries.map { (view, animation) -> view to animation }.also { bounces.clear() }
+        }
+        runningBounces.forEach { (view, animation) ->
+            guarded(module, "restore-bounce") {
+                if (view.animation === animation) view.clearAnimation()
+            }
+        }
+        synchronized(rings) { rings.keys.toList() }.forEach { view ->
+            guarded(module, "restore-ring") { restoreRing(view) }
+        }
+        synchronized(hiddenFakeClips) { hiddenFakeClips.keys.toList() }.forEach { view ->
+            guarded(module, "restore-clip") { restoreFakeClip(view) }
+        }
+        synchronized(suppressedAlphas) { suppressedAlphas.keys.toList() }.forEach { view ->
+            guarded(module, "restore-alpha") { restoreAlpha(view) }
+        }
+    }
+
     private fun suppressRealSmall(owner: Any, a: Access) {
-        if (!phone(owner)) return
-        (a.smallView.invoke(owner) as? View)?.alpha = 0f
+        if (!phone(owner) || !a.real.isInstance(owner)) return
+        (a.smallView.invoke(owner) as? View)?.let(::suppressAlpha)
     }
 
     private fun beginQueueEntry(owner: Any, a: Access) {
@@ -502,9 +693,14 @@ object SingleIslandDispatchHook : BaseHook() {
         if (targets.any { it.animation?.let { animation -> !animation.hasEnded() && animation !is QueueBounce } == true }) return
         val start = AnimationUtils.currentAnimationTimeMillis()
         val distance = 3f * bg.resources.displayMetrics.density
+        synchronized(bounces) { bounces.entries.removeAll { (view, bounce) -> view.animation !== bounce || bounce.hasEnded() } }
         targets.forEach { view ->
             // A classic View animation is additive: native translation/scale and burn-in values stay intact.
             val bounce = QueueBounce(distance)
+            synchronized(bounces) {
+                if (bounces.size >= MAX_VIEWS && !bounces.containsKey(view)) return@forEach
+                bounces[view] = bounce
+            }
             view.startAnimation(bounce)
             bounce.startTime = start
         }
@@ -530,11 +726,11 @@ object SingleIslandDispatchHook : BaseHook() {
 
     private fun restoreFakeClip(view: View) {
         val original = synchronized(hiddenFakeClips) { hiddenFakeClips.remove(view) } ?: return
+        view.removeOnAttachStateChangeListener(fakeDetachListener)
         val current = view.clipBounds
         if (current != null && current.left == 0 && current.top == 0 && current.right == 0 && current.bottom == 0) {
             view.clipBounds = original.bounds
         }
-        view.removeOnAttachStateChangeListener(fakeDetachListener)
     }
 
     private fun hideQueuedFake(view: View, hidden: Boolean) {
@@ -550,24 +746,27 @@ object SingleIslandDispatchHook : BaseHook() {
 
     private fun suppressFakeSlot(fake: Any?, owner: Any?, a: Access) {
         if (fake == null || owner == null) return
-        (a.fakeSmall.invoke(fake) as? View)?.alpha = 0f
+        (a.fakeSmall.invoke(fake) as? View)?.let(::suppressAlpha)
         val queued = a.isQueued(owner)
         (fake as? View)?.let { hideQueuedFake(it, queued) }
         if (queued) {
-            (a.fakeBig.invoke(fake) as? View)?.alpha = 0f
-            (a.fakeExpanded.invoke(fake) as? View)?.alpha = 0f
+            (a.fakeBig.invoke(fake) as? View)?.let(::suppressAlpha)
+            (a.fakeExpanded.invoke(fake) as? View)?.let(::suppressAlpha)
         }
     }
 
     private val detachListener = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) = Unit
-        override fun onViewDetachedFromWindow(v: View) {
-            val ring = synchronized(rings) { rings.remove(v) } ?: return
-            ring.restoreAccessibility()
-            if (v.animation is QueueBounce) v.clearAnimation()
-            if (v.foreground === ring.installedForeground.get()) v.foreground = ring.originalForeground
-            v.removeOnAttachStateChangeListener(this)
-        }
+        override fun onViewDetachedFromWindow(v: View) = restoreRing(v)
+    }
+
+    private fun restoreRing(view: View) {
+        val ring = synchronized(rings) { rings.remove(view) } ?: return
+        view.removeOnAttachStateChangeListener(detachListener)
+        ring.restoreAccessibility()
+        val bounce = synchronized(bounces) { bounces.remove(view) }
+        if (bounce != null && view.animation === bounce) view.clearAnimation()
+        if (view.foreground === ring.installedForeground.get()) view.foreground = ring.originalForeground
     }
 
     private fun attachRing(owner: Any, a: Access) {
@@ -619,7 +818,10 @@ object SingleIslandDispatchHook : BaseHook() {
 
         fun restoreAccessibility() {
             originalAccessibility?.let { saved ->
-                (owner.get() as? View)?.importantForAccessibility = saved
+                val view = owner.get() as? View ?: return@let
+                if (view.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) {
+                    view.importantForAccessibility = saved
+                }
             }
             originalAccessibility = null
         }

@@ -648,7 +648,7 @@ android/app/src/main/kotlin/io/github/hyperisland/xposed/hook/SystemUI/IslandTra
 
 `KeepIslandHook` 在手机默认岛样式下处理常驻岛自动隐藏与应用退出的交接。JADX MCP 核查 `18.3.2.5.0` 的 `request_close_position` 会在 `ExitApp` 前预测并缓存目标矩形。确认退出应用有 `AppExpanded` 岛、常驻岛仍在 Big/Small 槽且自动隐藏已开启时，预判前通过原生 `removeDynamicIslandView` 让常驻岛退出槽位，并为该次 `removeDynamicIslandData` 使用原生无动画参数。后续 `dismissIsland` 更新若遇到同一窗口中已移除的常驻岛，跳过重复的视图清理，避免再次释放退出动画的通知生命周期。真实岛与 fake 继续使用系统按实际队列生成的布局。非主线程请求把让位交给主线程，关闭开始阶段仍使用系统的落点更新流程。`appExit` 后按实际 Big/Small 接管自动隐藏，重新进入应用或原生删除时清理对应记录。未完成退出的短时让位最多保留 2 秒，再按当前状态恢复。真实岛消失后的常规恢复延迟为 500 ms。该流程待实机验证。
 
-`SystemUI/SingleIslandDispatchHook.kt` 通过「外观 → 其他」底部「岛行为」接入。`pref_island_behavior_style` 为 `default / single`，默认 default：onInit 在任何 Hook、加载器回调或颜色监听注册前返回；切换样式提示已有 `restart_scope_app` Toast，重启作用域后生效。`pref_island_indicator_color` 为 `follow_island / invert_island / black / white`，默认 follow_island，颜色可热更新；UI 仅单岛显示颜色选项，用展开高度、Y 位移与淡入淡出动画切换。两键登记于 appearance_more_ui 分类，复用 pref_ 同步链路，仓库读写和备份导入统一规范枚举。
+`SystemUI/behavior/SingleIslandDispatchHook.kt` 通过「外观 → 其他」底部「岛行为」接入。`pref_island_behavior_style` 为 `default / single / three`，默认 default。样式在 SystemUI 主线程热切换，由 `IslandStyleHooks` 先卸载旧样式再安装新样式。单岛启用后才订阅插件加载事件并安装 Hook，停用时注销订阅、卸载 Hook、恢复真实和 fake 视图的透明度与裁剪、撤掉指示环及其无障碍设置，并重新发布稳定岛的原生位置和触摸区域。`pref_island_indicator_color` 为 `follow_island / invert_island / black / white`，默认 follow_island，颜色可热更新。UI 仅单岛显示颜色选项。样式和颜色键登记于 appearance_more_ui 分类，复用 pref_ 同步链路，仓库读写和备份导入统一规范枚举。
 
 JADX MCP 核查组件 `18.3.2.5.0`：保留原生 Big → Small → Hidden 排序/补位链，小岛仅作队列槽。单岛宽度/位置居中，触摸区域只留大岛。真实 small 子 View 在状态、alpha 和 `IslandPropertyUpdater.updateSmallIsland` 写入后持续透明；Small → Hidden 的根内容/背景仍压为透明，防止左滑隐藏全部岛时闪现。队列 fake 的 Small/Big/Expanded 子槽透明，并以空 clipBounds 隐藏共享背景/遮罩；离开队列态或 detach 恢复原裁剪，不更改 fake root 可见性和原生结束回调。`hiddenList` 的 Empty 前后分别对应右/左队列，RTL 对调圆环。圆环附在背景 foreground，按 actual* 的原生边界绘制，100°、约 2dp，侧边中点净间距为两倍线宽。指示器选项为「跟随岛背景 / 反跟随岛背景 / 黑色 / 白色」，保留旧 follow_island/invert_island 存储值；已移除的 follow_status_bar 由统一规范函数回落到默认跟随。圆环改为单层实色，移除独立描边画笔；自动模式用原有描边决策控制整条圆环在 #2F2F2F 灰色与黑色之间切换。MCP 确认手机 updateDarkLightMode 的 BIG/ShowOnceBig 事务在第 3 参数为 false 时进入描边分支；捕获该决策并通过 IslandOutlineHook.resolveOutlineVisibility 合并现有强制显示/隐藏与柔光的有效策略。跟随模式在大岛有描边时用整条灰色、否则黑色，反跟随取反；仅随岛动画透明度变化，不复制 highlightColor 的颜色/20% 透明度，也不依赖可能已被材质替换的 GradientDrawable 私有画笔。固定黑白模式保留。
 
@@ -960,6 +960,17 @@ Mini Window 手势
 - 两项 Hook 的安装失败诊断按功能/候选类仅记录一次，日志字符串延迟构造；成功 Class 的弱集合仍用于防止不同加载器委托到同一 Class 后重复安装。
 - 此机制降低重复安装探测和日志开销，不证明目标 ROM 的类存在或对应视觉功能可用；缺失功能保留系统原行为，实际启动流畅度需实机确认。
 - 开启调试日志后，`HyperIsland[LoaderDiscovery]` 最多记录 120 条加载器诊断：包入口、`miui.systemui.plugin` Context 就绪及 `island-ready` 分发阶段，包含 PID、加载器身份、父加载器、背景类可见性和定义加载器。不记录无关加载器构造或 AOD 插件 Context，避免诊断刷屏。
+
+#### 三岛样式的 Hook 热重载
+
+1. **配置入口**。设置写入 `pref_island_behavior_style` 后同步到 LSPosed RemotePreferences。`ThreeIslandStyleHook` 监听此键，由 [IslandStyleHooks](android/app/src/main/kotlin/io/github/hyperisland/xposed/hook/SystemUI/behavior/IslandStyleHooks.kt) 在 SystemUI 主线程读取最新配置，先卸载旧样式，再启用新样式。
+2. **发现与解析**。每次启用创建一个 [Generation](android/app/src/main/kotlin/io/github/hyperisland/xposed/hook/SystemUI/behavior/ThreeIslandStyleHook.kt)。它订阅 `HookUtils.observeIslandLoaders()` 并检查已有窗口，覆盖已经加载和稍后加载的插件。候选项按实际 Class 实例去重，后台解析反射签名，回主线程安装。提交解析任务前和结果返回后都检查 `active !== this`，快速关闭再开启时，之前开启的结果即使迟到也会被丢弃。
+3. **安装与回滚**。每个插件绑定由 [IslandHookPlan](android/app/src/main/kotlin/io/github/hyperisland/xposed/hook/SystemUI/behavior/threeisland/hooks/IslandHookPlan.kt) 校验关键签名，再按顺序安装各 Binder。[IslandHookRegistrar](android/app/src/main/kotlin/io/github/hyperisland/xposed/hook/SystemUI/behavior/threeisland/hooks/IslandHookRegistrar.kt) 保存每次 `intercept()` 返回的 `HookHandle`，安装中途失败也走同一条清理路径。安装成功后为现有窗口建立会话，并通过窗口 attach Hook 接入未来窗口。
+4. **卸载与恢复**。清空 `active` 后取消加载器订阅并关闭解析线程。每个绑定停止待执行的刷新，按注册顺序的逆序调用 `unhook()`，然后移除窗口和重布局监听、恢复系统槽位、清理会话与缓存。`unhook()` 移除方法拦截，`close()` 还负责撤销已经发生的状态写入。
+
+**API 要求**。上述样式切换在已加载的模块内完成，使用 API 101 已提供的 RemotePreferences、`hook().intercept()` 和 `HookHandle.unhook()`。[API 101 源码](https://github.com/libxposed/api/blob/101.0.0/api/src/main/java/io/github/libxposed/api/XposedInterface.java)
+
+API 102 新增的模块热重载用于在目标进程内换入新版模块代码，对应 `onHotReloading()`、`onHotReloaded()` 和 `autoHotReload`。当前样式切换无需提高 [module.prop](android/app/src/main/resources/META-INF/xposed/module.prop) 的 `minApiVersion`。[API 102 生命周期](https://libxposed.github.io/api/io/github/libxposed/api/XposedModuleInterface.html#onHotReloading(io.github.libxposed.api.XposedModuleInterface.HotReloadingParam))
 
 ### 17.1 实时模糊
 

@@ -3,9 +3,7 @@ package io.github.hyperisland.xposed.hook.SystemUI.behavior
 import android.os.Handler
 import android.os.Looper
 import android.view.View
-import android.view.inspector.WindowInspector
 import io.github.hyperisland.utils.IslandBehaviorConfig
-import io.github.hyperisland.xposed.ConfigManager
 import io.github.hyperisland.xposed.hook.BaseHook
 import io.github.hyperisland.xposed.hook.SystemUI.behavior.threeisland.DebugLog
 import io.github.hyperisland.xposed.hook.SystemUI.behavior.threeisland.ThreeIslandPreferences
@@ -28,10 +26,8 @@ import java.util.concurrent.Executors
 
 internal object ThreeIslandStyleHook : BaseHook() {
     private const val OWNER = "ThreeIslandStyleHook"
-    private const val WINDOW = "miui.systemui.dynamicisland.window.DynamicIslandWindowView"
     private const val MAX_BINDINGS = 8
     private val main = Handler(Looper.getMainLooper())
-    private val reconcile = Runnable { reconcileStyle() }
     private var module: XposedModule? = null
     private var baseLoader: WeakReference<ClassLoader>? = null
     private var active: Generation? = null
@@ -46,29 +42,21 @@ internal object ThreeIslandStyleHook : BaseHook() {
     }
 
     override fun onConfigChanged() {
-        main.removeCallbacks(reconcile)
-        main.post(reconcile)
+        IslandStyleHooks.onConfigChanged()
     }
 
-    private fun reconcileStyle() {
-        val module = module ?: return
-        val enabled = ConfigManager.getString(IslandBehaviorConfig.STYLE_KEY) == IslandBehaviorConfig.THREE &&
-            !SingleIslandDispatchHook.isActive()
+    internal fun setEnabled(enabled: Boolean) {
         if (enabled == (active != null)) return
         if (enabled) {
-            active = Generation(module).also { generation ->
-                // Call start after publishing the generation for synchronous loader notifications.
-                main.post { if (active === generation) generation.start() }
-            }
+            val generation = Generation(module ?: return)
+            active = generation
+            generation.start()
         } else {
             val generation = active ?: return
             active = null
             generation.close()
         }
     }
-
-    private fun windows(): List<View> = runCatching { WindowInspector.getGlobalWindowViews() }
-        .getOrDefault(emptyList()).filter { it.javaClass.name == WINDOW }
 
     private class Generation(private val module: XposedModule) : AutoCloseable {
         private val candidates = WeakHashMap<Class<*>, Unit>()
@@ -78,13 +66,14 @@ internal object ThreeIslandStyleHook : BaseHook() {
 
         fun start() {
             stopObserving = HookUtils.observeIslandLoaders { loader -> main.post { bind(loader) } }
-            windows().forEach { it.javaClass.classLoader?.let(::bind) }
+            IslandStyleHooks.windows().forEach { it.javaClass.classLoader?.let(::bind) }
             baseLoader?.get()?.let(::bind)
         }
 
         private fun bind(loader: ClassLoader) {
             if (active !== this || candidates.size >= MAX_BINDINGS) return
-            val window = runCatching { Class.forName(WINDOW, false, loader) }.getOrNull() ?: return
+            val window = runCatching { Class.forName(IslandStyleHooks.WINDOW_CLASS, false, loader) }
+                .getOrNull() ?: return
             if (candidates.put(window, Unit) != null) return
             val pluginLoader = window.classLoader ?: return
             discovery.execute {
@@ -96,7 +85,7 @@ internal object ThreeIslandStyleHook : BaseHook() {
                         runCatching { binding.install() }
                             .onSuccess {
                                 bindings += binding
-                                windows().filter(access.window::isInstance).forEach(binding::attach)
+                                IslandStyleHooks.windows().filter(access.window::isInstance).forEach(binding::attach)
                                 DebugLog.i(OWNER, "installed for ${window.classLoader}")
                             }
                             .onFailure {
