@@ -4,6 +4,8 @@ import io.github.hyperisland.xposed.diagnostics.profiledHook
 import io.github.hyperisland.xposed.diagnostics.IslandPerformanceMonitor
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.lifecycle.IslandStateResolver
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.model.IslandType
+import io.github.hyperisland.xposed.hook.SystemUI.corner.CornerOutlineOverrides
+import io.github.hyperisland.xposed.hook.SystemUI.corner.IslandOfficialMaterialCornerHook
 import io.github.hyperisland.xposed.utils.WeakMemberCache
 import io.github.hyperisland.xposed.ConfigManager
 import io.github.hyperisland.xposed.hook.StatusBarTextColorHook
@@ -405,7 +407,7 @@ internal object SoftGlassController {
             stockStates[view] = StockViewState(
                 background = view.background,
                 outlineProvider = view.outlineProvider,
-                clipToOutline = view.clipToOutline,
+                clipToOutline = IslandOfficialMaterialCornerHook.stockClipToOutline(view),
             )
             managedViews.add(view)
             installOutline(view)
@@ -859,7 +861,7 @@ internal object SoftGlassController {
 
     private fun restoreOutline(view: View, stock: StockViewState?) {
         stock ?: return
-        view.outlineProvider = stock.outlineProvider
+        view.outlineProvider = CornerOutlineOverrides.unwrapRetired(stock.outlineProvider)
         view.clipToOutline = stock.clipToOutline
     }
 

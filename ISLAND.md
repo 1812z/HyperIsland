@@ -540,6 +540,8 @@ Outline.radius = 77dp
 
 fake 动画层应使用 SystemUI 的 `updateOutline()` 和 `updateExpandViewBlur()`，不要用固定焦点圆角覆盖动画 Outline。
 
+圆角样式由 `pref_island_corner_radius` 和 `pref_expand_corner_radius` 控制。两者均为 `-1`（跟随系统）时卸载两个圆角 Hook 的 `View.setOutlineProvider` 拦截，以及官方材质的背景绘制和更新拦截。卸载时恢复已接管的 OutlineProvider 与裁剪状态，并注销官方材质的插件加载器订阅。只配置焦点圆角时，官方材质的小岛 `setOutlineProvider` 拦截保持卸载。
+
 ## 9. 多岛实例
 
 双岛场景不能假设只有一个内容实例。

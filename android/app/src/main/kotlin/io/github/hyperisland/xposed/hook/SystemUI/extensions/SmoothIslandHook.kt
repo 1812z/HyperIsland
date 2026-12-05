@@ -17,6 +17,7 @@ import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.toPath
 import io.github.hyperisland.xposed.ConfigManager
 import io.github.hyperisland.xposed.hook.BaseHook
+import io.github.hyperisland.xposed.hook.SystemUI.corner.CornerOutlineOverrides
 import io.github.hyperisland.xposed.logWarn
 import io.github.hyperisland.xposed.utils.HookUtils
 import io.github.libxposed.api.XposedModule
@@ -205,7 +206,8 @@ object SmoothIslandHook : BaseHook() {
                     provider !is Os4SmoothOutlineProvider &&
                     isDynamicIslandOutlineCall()
                 ) {
-                    installOs4OutlineProvider(view, provider)
+                    val original = CornerOutlineOverrides.unwrapAll(provider)
+                    if (original !is Os4SmoothOutlineProvider) installOs4OutlineProvider(view, original)
                 }
                 result
             }
