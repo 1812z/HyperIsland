@@ -4,6 +4,7 @@ import io.github.hyperisland.xposed.diagnostics.profiledHook
 
 import android.app.Application
 import android.content.Context
+import io.github.hyperisland.utils.HyperOsVersionUtil
 import io.github.hyperisland.xposed.ConfigManager
 import io.github.hyperisland.xposed.utils.SceneBehavior
 import io.github.libxposed.api.XposedModule
@@ -25,11 +26,13 @@ object TempHiddenBehaviorHook : BaseHook() {
 
     private var appContext: Context? = null
     private var customizeHiding = false
+    private var useLegacySceneHiding = false
 
     override fun getTag() = TAG
 
     override fun onInit(module: XposedModule, param: PackageLoadedParam) {
         customizeHiding = ConfigManager.getBoolean("pref_temp_hide_behavior_enabled", false)
+        useLegacySceneHiding = customizeHiding && HyperOsVersionUtil.getMajorVersion() == 3
         if (customizeHiding) hookApplicationOnCreate(module, param)
         runCatching { LockscreenNotificationShade.install(module, param.defaultClassLoader) }
             .onFailure { logFailureOnce(module, "lockscreen-notification-shade") {
@@ -78,10 +81,17 @@ object TempHiddenBehaviorHook : BaseHook() {
             hookBooleanMethod(module, clazz, "screenPinningActive", HideBehavior.SCREEN_PINNING) { count++ }
             hookCanEnterAppState(module, clazz) { count++ }
         }
+        if (useLegacySceneHiding) {
+            // OS3 consumes the raw panel state for both island visibility and the touch region.
+            hookBooleanMethod(module, clazz, "lockScreen", HideBehavior.SCREEN_LOCKED) { count++ }
+            hookBooleanMethod(module, clazz, "notificationAppearance", HideBehavior.NOTIFICATION_CENTER) { count++ }
+            hookLegacyNotificationPanelHeight(module, clazz) { count++ }
+        }
+        val customizeSceneHiding = customizeHiding && !useLegacySceneHiding
         runCatching {
             val scenes = TempHideSceneHook(clazz)
-            count += scenes.install(module, customizeHiding)
-            if (customizeHiding) count += scenes.installAutoExpandWithHiding(module)
+            count += scenes.install(module, customizeSceneHiding)
+            if (customizeSceneHiding) count += scenes.installAutoExpandWithHiding(module)
         }.onFailure { logError(module, "scene hooks unavailable: ${it.message}") }
         log(module) { "hooked windowViewController temp hide methods=$count" }
         return count > 0
@@ -134,6 +144,29 @@ object TempHiddenBehaviorHook : BaseHook() {
         }
     }
 
+    private fun hookLegacyNotificationPanelHeight(
+        module: XposedModule,
+        clazz: Class<*>,
+        onHooked: () -> Unit,
+    ) {
+        val method = clazz.declaredMethods.firstOrNull {
+            it.name == "notificationPanelExpandHeightChanged" &&
+                it.parameterTypes.contentEquals(arrayOf(Float::class.javaPrimitiveType, Float::class.javaPrimitiveType))
+        } ?: return
+        module.profiledHook("TempHiddenBehaviorHook", method).intercept { chain ->
+            val height = chain.args.getOrNull(0) as? Float
+            val threshold = chain.args.getOrNull(1) as? Float
+            if (invokingWithFilteredArgs.get() == true || TempHideOverride.isActive() ||
+                height == null || height <= 0f || threshold == null || HideBehavior.NOTIFICATION_CENTER.enabled()
+            ) {
+                chain.proceed()
+            } else {
+                invokeWithFilteredArgs(method, chain.thisObject, 0f, threshold)
+            }
+        }
+        onHooked()
+    }
+
     private fun hookStatusBarAppearance(
         module: XposedModule,
         clazz: Class<*>,
@@ -180,6 +213,8 @@ object TempHiddenBehaviorHook : BaseHook() {
 
     private enum class HideBehavior(private val prefKey: String) {
         SCREEN_PINNING("pref_temp_hide_screen_pinning"),
+        SCREEN_LOCKED("pref_temp_hide_screen_locked"),
+        NOTIFICATION_CENTER("pref_temp_hide_notification_center"),
         FULLSCREEN("pref_temp_hide_fullscreen"),
         FOREGROUND_APP("pref_temp_hide_foreground_app");
 

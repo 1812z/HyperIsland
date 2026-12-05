@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.View
 import io.github.hyperisland.xposed.ConfigManager
 import io.github.hyperisland.xposed.diagnostics.profiledHook
+import io.github.hyperisland.xposed.logError
 import io.github.hyperisland.xposed.utils.HookUtils
 import io.github.libxposed.api.XposedInterface.HookHandle
 import io.github.libxposed.api.XposedModule
@@ -94,6 +95,9 @@ internal class TempHideSceneHook(controllerClass: Class<*>) {
                 ready = true
                 return hooks.size
             }
+            runCatching { installNotificationAppearanceFilter(module) }
+                .onSuccess { hooks += it }
+                .onFailure { module.logError(OWNER, "notification appearance hook unavailable: ${it.message}") }
             (controlCenterCallbacks + lockScreen).forEach { callback ->
                 hooks += module.profiledHook(OWNER, callback).intercept { chain ->
                     val result = chain.proceed()
@@ -149,6 +153,19 @@ internal class TempHideSceneHook(controllerClass: Class<*>) {
         return 1
     }
 
+    private fun installNotificationAppearanceFilter(module: XposedModule): HookHandle {
+        val appearance = method(getState.declaringClass, "notificationAppearance", Boolean::class.javaPrimitiveType!!)
+        return module.profiledHook(OWNER, appearance).intercept { chain ->
+            if (!ready) return@intercept chain.proceed()
+            val state = runCatching { getState.invoke(chain.thisObject) }.getOrNull()
+                ?: return@intercept chain.proceed()
+            val suppressAppearance = chain.args.firstOrNull() == true &&
+                !Scene.NOTIFICATIONS.hides() && !TempHideOverride.isActive()
+            window(state).notificationAppearanceSuppressed = suppressAppearance
+            if (suppressAppearance) chain.proceed(arrayOf(false)) else chain.proceed()
+        }
+    }
+
     private fun installLockscreenAutoExpand(module: XposedModule): HookHandle {
         val canExpand = method(
             viewClass, "canExpanded", Boolean::class.javaPrimitiveType!!, View::class.java, String::class.java,
@@ -160,16 +177,24 @@ internal class TempHideSceneHook(controllerClass: Class<*>) {
             // Newer plugins cast the appearance flow to its concrete class inside canExpanded.
             // Let the plugin read its own flow and override only a shade-based rejection.
             val original = chain.proceed()
-            if (original != false || !ready || chain.args.firstOrNull() != true ||
-                chain.args.getOrNull(1) !is View || !ConfigManager.getBoolean(PREF_ALLOW_LOCKSCREEN_AUTO_EXPAND, false)
-            ) return@intercept original
-
+            if (!ready || chain.args.firstOrNull() != true || chain.args.getOrNull(1) !is View) {
+                return@intercept original
+            }
+            val allowLockscreenExpand = ConfigManager.getBoolean(PREF_ALLOW_LOCKSCREEN_AUTO_EXPAND, false)
             runCatching {
                 val state = getState.invoke(getViewController.invoke(chain.thisObject))!!
-                interactive(state) && !controlCenter(state) && !controlCenterSwiped(state) &&
-                    shadeExpanded(state) && activeScene(state, window(state)) == Scene.LOCK_SCREEN &&
+                val window = window(state)
+                val key = chain.args.getOrNull(2) as? String
+                if (key?.contains("com.miui.tsmclient") == true) return@intercept original
+                val panelBlocksExpansion = (shadeExpanded(state) || window.notificationAppearanceSuppressed) &&
+                    !(locked(state) && controlCenter(state))
+                if (!panelBlocksExpansion) return@intercept original
+                if (original == true && !window.notificationAppearanceSuppressed) return@intercept original
+
+                allowLockscreenExpand && interactive(state) && !controlCenter(state) &&
+                    !controlCenterSwiped(state) && activeScene(state, window) == Scene.LOCK_SCREEN &&
                     !(isTablet && miPlay(state))
-            }.getOrDefault(false)
+            }.getOrDefault(original)
         }
     }
 
@@ -194,7 +219,7 @@ internal class TempHideSceneHook(controllerClass: Class<*>) {
             locked = isLocked,
             bouncer = bouncer(state),
             shadeVisible = shadeVisible(state),
-            shadeExpanded = shadeExpanded(state),
+            shadeExpanded = shadeExpanded(state) || window.notificationAppearanceSuppressed,
             shadeSwiped = shadeSwiped(state) || window.shadeHeightActive,
             lockedShadeActive = if (isLocked) LockscreenNotificationShade.isActive() else null,
         )
@@ -235,6 +260,7 @@ internal class TempHideSceneHook(controllerClass: Class<*>) {
 
     private inner class Window {
         var shadeHeightActive = false
+        var notificationAppearanceSuppressed = false
         var statusBarViewExplicitlyHidden = false
         var refreshPosted = false
         var lastManagedScene: Scene? = null
@@ -340,4 +366,3 @@ internal class TempHideSceneHook(controllerClass: Class<*>) {
             HookUtils.findMethod(type, name, *params).apply { isAccessible = true }
     }
 }
-
