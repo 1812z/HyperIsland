@@ -8,6 +8,19 @@ import ReleaseHistory from './.vitepress/components/ReleaseHistory.vue'
 
 <div class="changelog-source" hidden>
 
+# V3.3.6(2026-12-05)
+## 功能
+- 新增三岛样式
+- 三岛样式/单岛样式支持热重载
+- 新增点击状态栏回到顶部行为自定义
+- 柔光玻璃参数支持同步HyperLight（需要版本≥1.2.5）
+
+## 优化 & 修复
+- 优化部分Hook性能
+- 回退隐藏行为拦截策略
+- 由于没有OS3设备，暂缓OS3适配
+
+
 # V3.3.5(2026-12-04)
 ## 功能
 - 新增宠物岛
