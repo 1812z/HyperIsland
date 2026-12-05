@@ -1036,6 +1036,7 @@
     <string name="island_behavior_section">Island behavior</string>
     <string name="island_behavior_title">Dynamic Island behavior</string>
     <string name="island_behavior_single">Single island</string>
+    <string name="island_behavior_three">Three islands</string>
     <string name="island_indicator_color">Indicator color</string>
     <string name="island_indicator_gap">Indicator gap</string>
     <string name="island_indicator_angle">Indicator angle</string>

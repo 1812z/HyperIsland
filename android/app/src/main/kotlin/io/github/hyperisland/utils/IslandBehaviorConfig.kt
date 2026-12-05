@@ -12,11 +12,12 @@ internal object IslandBehaviorConfig {
     const val INDICATOR_WIDTH_KEY = "pref_island_indicator_width"
     const val DEFAULT = "default"
     const val SINGLE = "single"
+    const val THREE = "three"
     const val FOLLOW_ISLAND = "follow_island"
     const val INVERT_ISLAND = "invert_island"
     const val BLACK = "black"
     const val WHITE = "white"
-    val styles = listOf(DEFAULT, SINGLE)
+    val styles = listOf(DEFAULT, SINGLE, THREE)
     val colors = listOf(FOLLOW_ISLAND, INVERT_ISLAND, BLACK, WHITE)
 
     const val INDICATOR_GAP_MIN = 0L

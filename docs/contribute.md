@@ -52,4 +52,4 @@ HyperIsland 使用 Kotlin 开发，主要技术栈：
 
 ## 许可证
 
-本项目基于 [MIT License](https://github.com/1812z/HyperIsland/blob/main/LICENSE) 开源。
+本项目基于 [GNU GPL v3.0](https://github.com/1812z/HyperIsland/blob/main/LICENSE) 开源。

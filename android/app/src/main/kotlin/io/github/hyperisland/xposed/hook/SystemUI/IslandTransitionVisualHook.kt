@@ -330,6 +330,15 @@ object IslandTransitionVisualHook : BaseHook() {
         refreshFakeView(fakeView, fakeAccess(fakeView.javaClass))
     }
 
+    internal fun refreshThreeIslandSoftGlass(fake: View) {
+        if (fake.javaClass !in hookedFakeClasses || !fake.isShown) return
+        val access = fakeAccess(fake.javaClass)
+        val type = renderedFakeType(fake, access) ?: return
+        if (!IslandBlurRuntime.transitionBlurController.isSoftGlass(type)) return
+        refreshFakeView(fake, access)
+        access.viewFor(fake, type)?.invalidateOutline()
+    }
+
     private fun fakeAccess(clazz: Class<*>) = FakeViewAccess(
         small = findMethod(clazz, "getFakeSmallIsland"),
         big = findMethod(clazz, "getFakeBigIsland"),

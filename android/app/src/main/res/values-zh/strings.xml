@@ -1042,6 +1042,7 @@
     <string name="island_behavior_section">岛行为</string>
     <string name="island_behavior_title">超级岛行为</string>
     <string name="island_behavior_single">单岛样式</string>
+    <string name="island_behavior_three">三岛样式</string>
     <string name="island_indicator_color">指示器颜色</string>
     <string name="island_indicator_gap">指示器间隙</string>
     <string name="island_indicator_angle">指示器角度</string>

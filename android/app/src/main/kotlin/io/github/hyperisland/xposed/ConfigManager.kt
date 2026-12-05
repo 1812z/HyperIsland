@@ -29,11 +29,12 @@ object ConfigManager {
     @Volatile private var appPackagesCache = AppPackagesCache("", emptyList())
 
     private val changeListeners = mutableListOf<() -> Unit>()
+    private val keyedChangeListeners = mutableMapOf<String, MutableList<() -> Unit>>()
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         module?.log { "$TAG: prefs changed: key=$key" }
         invalidateCaches(key)
-        notifyListeners()
+        notifyListeners(key)
     }
 
     /**
@@ -64,6 +65,11 @@ object ConfigManager {
     @Synchronized
     fun addChangeListener(listener: () -> Unit) {
         changeListeners += listener
+    }
+
+    @Synchronized
+    fun addChangeListener(key: String, listener: () -> Unit) {
+        keyedChangeListeners.getOrPut(fk(key), ::mutableListOf).add(listener)
     }
 
     // ── 类型化读取 ──────────────────────────────────────────────────────────────
@@ -298,9 +304,12 @@ object ConfigManager {
         return (key.hashCode() and Int.MAX_VALUE) % SHARD_COUNT
     }
 
-    private fun notifyListeners() {
-        val ls = synchronized(this) { changeListeners.toList() }
-        ls.forEach { runCatching { it() } }
+    private fun notifyListeners(key: String? = null) {
+        val listeners = synchronized(this) {
+            changeListeners + if (key == null) keyedChangeListeners.values.flatten()
+            else keyedChangeListeners[key].orEmpty()
+        }
+        listeners.forEach { runCatching { it() } }
     }
 
     private data class AppField(val pkg: String, val name: String)

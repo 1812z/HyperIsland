@@ -997,6 +997,34 @@ object IslandBlurHook : BaseHook() {
         return fallbackReady
     }
 
+    /** A native three-slot publication may reuse a visible side without re-binding its template. */
+    internal fun refreshThreeIslandMaterial(content: View, fake: View?) {
+        if (!configStore.anySoftGlass || !content.isAttachedToWindow) return
+        if (fake != null && fake.isShown && !isActuallyVisible(content)) {
+            IslandTransitionVisualHook.refreshThreeIslandSoftGlass(fake)
+            return
+        }
+        val state = findField(content.javaClass, "state")?.get(content)
+        val type = IslandStateResolver.fromState(state)
+        if (type == null) {
+            if (IslandStateResolver.isNoContent(state)) releaseAllConcreteSoftGlass(content)
+            return
+        }
+        if (materialForType(type).type != MaterialType.SOFT) return
+        val target = IslandStateResolver.concreteView(content, type) ?: return
+        val backgroundField = findField(content.javaClass, "backgroundView") ?: return
+        val background = backgroundField.get(content) as? View ?: return
+        val drawableField = findField(background.javaClass, "drawable") ?: return
+        if (!isActuallyVisible(target)) {
+            if (target.isAttachedToWindow) armVisibleSoftCommit(target, type, backgroundField, drawableField)
+            return
+        }
+        if (commitVisibleSoftTarget(content, target, type, backgroundField, drawableField)) {
+            target.invalidateOutline()
+            releaseInactiveConcreteSoftGlass(content, type)
+        }
+    }
+
     /** Restores the 2.4.8 visibility edge that was removed while retaining blur reuse. */
     private fun hookContentVisibility(
         module: XposedModule,

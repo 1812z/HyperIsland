@@ -99,7 +99,7 @@
 
 ## 📄 许可证
 
-本项目基于 [MIT License](LICENSE) 开源，欢迎 Issue 与 PR。
+本项目基于 [GNU GPL v3.0](LICENSE) 开源。三岛代码来源、变更与原许可证见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
 <div align="center">
 

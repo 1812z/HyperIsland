@@ -98,7 +98,7 @@ Make sure JDK 21 and the Android SDK are installed, then run:
 
 ## 📄 License
 
-This project is open source under the [MIT License](LICENSE). Issues and PRs are welcome.
+This project is licensed under the [GNU GPL v3.0](LICENSE). See the [third-party notices](THIRD_PARTY_NOTICES.md) for the three-island code and earlier licenses.
 
 <div align="center">
 

@@ -52,4 +52,4 @@ See [Build Guide](/en/build) for details.
 
 ## License
 
-This project is open source under [MIT License](https://github.com/1812z/HyperIsland/blob/main/LICENSE).
+This project is open source under the [GNU GPL v3.0](https://github.com/1812z/HyperIsland/blob/main/LICENSE).

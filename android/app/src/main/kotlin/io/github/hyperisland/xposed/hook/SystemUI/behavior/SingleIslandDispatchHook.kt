@@ -55,6 +55,8 @@ object SingleIslandDispatchHook : BaseHook() {
 
     override fun getTag() = "HyperIsland[SingleIslandDispatch]"
 
+    internal fun isActive(): Boolean = active
+
     override fun onInit(module: XposedModule, param: PackageLoadedParam) {
         // A style change requires a scope restart: default installs no hooks or loader callbacks.
         if (IslandBehaviorConfig.style(ConfigManager.getString(

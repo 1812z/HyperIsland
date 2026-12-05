@@ -30,7 +30,7 @@ import io.github.hyperisland.utils.IslandBehaviorConfig
  * 「外观 → 其他 → 更多界面修改」。
  *
  * 收纳不属于尺寸 / 背景 / 文字 / 图标 / 描边 / 动画的零散界面改动。
- * 通知小白条分两套互不相干的实现；底部的「岛行为」管理单岛调度：
+ * 通知小白条分两套互不相干的实现；底部的「岛行为」管理超级岛样式：
  * - 焦点通知：岛内展开态，`DynamicIslandBaseContentView.updateMiniBar()`；
  * - 普通通知：通知栏 / 悬浮通知行，`ExpandableNotificationRowInjector.updateMiniWindowBar()`。
  */
@@ -75,14 +75,21 @@ private fun IslandBehaviorSection(prefs: FlutterPrefsRepository) {
                 title = stringResource(R.string.island_behavior_title),
                 summary = null,
                 icon = null,
-                items = listOf(stringResource(R.string.default_option), stringResource(R.string.island_behavior_single)),
+                items = listOf(
+                    stringResource(R.string.default_option),
+                    stringResource(R.string.island_behavior_single),
+                    stringResource(R.string.island_behavior_three),
+                ),
                 selectedIndex = IslandBehaviorConfig.styles.indexOf(IslandBehaviorConfig.style(style.value)).coerceAtLeast(0),
             ) { index ->
                 val next = IslandBehaviorConfig.styles[index]
-                if (next != IslandBehaviorConfig.style(style.value)) {
+                val previous = IslandBehaviorConfig.style(style.value)
+                if (next != previous) {
                     prefs.setIslandBehaviorStyle(next)
                     style.value = next
-                    Toast.makeText(context, restartMessage, Toast.LENGTH_SHORT).show()
+                    if (next == IslandBehaviorConfig.SINGLE || previous == IslandBehaviorConfig.SINGLE) {
+                        Toast.makeText(context, restartMessage, Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             AnimatedVisibility(

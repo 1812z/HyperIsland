@@ -58,6 +58,21 @@ object HookUtils {
         }
     }
 
+    /** Subscribes to the shared SystemUI plugin discovery without installing any hooks. */
+    internal fun observeIslandLoaders(onReady: (ClassLoader) -> Unit): () -> Unit {
+        val entry = LoaderCallback(onReady)
+        val loaders = synchronized(dynamicClassLoaderCallbacks) {
+            dynamicClassLoaderCallbacks.add(entry)
+            readyLoaders.mapNotNull { it.get() }
+        }
+        loaders.forEach { loader ->
+            if (entry.attempts.enter(loader)) runCatching { onReady(loader) }
+        }
+        return {
+            synchronized(dynamicClassLoaderCallbacks) { dynamicClassLoaderCallbacks.remove(entry) }
+        }
+    }
+
     fun initializeLoaderDiagnostics(module: XposedModule, loader: ClassLoader) {
         synchronized(diagnosticEvents) {
             if (pluginContextObserverAttempted) return

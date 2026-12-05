@@ -544,7 +544,7 @@ object KeepIslandHook : BaseHook() {
         hookApplicationOnCreate(module, param)
         if (IslandBehaviorConfig.style(ConfigManager.getString(
                 IslandBehaviorConfig.STYLE_KEY, IslandBehaviorConfig.DEFAULT,
-            )) == IslandBehaviorConfig.DEFAULT
+            )) != IslandBehaviorConfig.SINGLE
         ) {
             hookAppCloseHandoff(module, param.defaultClassLoader)
             HookUtils.hookDynamicClassLoaders(module, ClassLoader.getSystemClassLoader()) { loader ->

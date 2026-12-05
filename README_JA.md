@@ -97,7 +97,7 @@ JDK 21 と Android SDK がインストールされていることを確認後、
 
 ## 📄 ライセンス
 
-このプロジェクトは [MIT License](LICENSE) に基づき、オープンソースとして公開しています。Issue や Pull Request を歓迎します。
+このプロジェクトは [GNU GPL v3.0](LICENSE) に基づき公開しています。三島表示のコードと従来のライセンスは[第三者ライセンス表示](THIRD_PARTY_NOTICES.md)をご確認ください。
 
 <div align="center">
 

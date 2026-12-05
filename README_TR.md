@@ -100,7 +100,7 @@ JDK 21 ve Android SDK'nın kurulu olduğundan emin olun, ardından komutu çalı
 
 ## 📄 Lisans
 
-Bu proje [MIT Lisansı](LICENSE) altında açık kaynak kodludur, Issue ve PR'lar her zaman memnuniyetle karşılanır.
+Bu proje [GNU GPL v3.0](LICENSE) altında yayımlanır. Üç ada kodu ve önceki lisanslar için [üçüncü taraf bildirimlerine](THIRD_PARTY_NOTICES.md) bakın.
 
 <div align="center">
 

@@ -43,13 +43,17 @@ abstract class BaseHook {
      */
     open fun onConfigChanged() {}
 
+    protected open val configChangeKey: String? = null
+
     /**
      * 确保ConfigManager已初始化并注册监听器
      */
     protected fun ensureConfigManager(module: XposedModule) {
         ConfigManager.init(module)
         if (!configListenerRegistered) {
-            ConfigManager.addChangeListener(configChangeListener)
+            val key = configChangeKey
+            if (key == null) ConfigManager.addChangeListener(configChangeListener)
+            else ConfigManager.addChangeListener(key, configChangeListener)
             configListenerRegistered = true
         }
     }
