@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
@@ -367,12 +368,15 @@ private fun PetMotion.previewLabel() = when (this) {
 
 @Composable
 private fun PetModelSheetContent(content: @Composable ColumnScope.() -> Unit) {
+    // 底部再留出约 0.7 个正文字高，避免最后一行贴着屏幕底边。
+    val bottomGap = with(LocalDensity.current) { MiuixTheme.textStyles.body2.fontSize.toDp() * 0.7f }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 600.dp)
             .verticalScroll(rememberScrollState())
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .padding(bottom = bottomGap),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
     )
