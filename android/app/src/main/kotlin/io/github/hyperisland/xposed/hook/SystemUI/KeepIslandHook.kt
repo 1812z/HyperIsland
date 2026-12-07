@@ -324,7 +324,11 @@ object KeepIslandHook : BaseHook() {
         val next = readPrivacyOptions()
         val enabled = ConfigManager.getBoolean(PrivacyIslandOptions.ENABLED_KEY, false) &&
                 !next.needsKeepIsland(ConfigManager.getBoolean(KEEP_ISLAND_MASTER_KEY, true))
-        if (next == privacyOptions && enabled == privacyEnabled) return
+        PrivacyDotOverlay.setGeometry(next.dotGeometry)
+        if (next == privacyOptions.copy(dotGeometry = next.dotGeometry) && enabled == privacyEnabled) {
+            privacyOptions = next
+            return
+        }
         val modeChanged = next.mode != privacyOptions.mode
         if (modeChanged) cancelPrivacyTakeover(restore = refreshContent)
         privacyEnabled = enabled

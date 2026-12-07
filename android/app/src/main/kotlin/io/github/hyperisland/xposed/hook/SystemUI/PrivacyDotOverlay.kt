@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import io.github.hyperisland.utils.PrivacyDotGeometry
 import io.github.hyperisland.utils.PrivacyIslandSide
 import java.lang.ref.WeakReference
 import java.util.Collections
@@ -43,8 +44,15 @@ internal object PrivacyDotOverlay {
     private var target: Appearance? = null
     private var frame: Frame? = null
     private var animator: ValueAnimator? = null
+    private var geometry = PrivacyDotGeometry.DEFAULT
     private val colorEvaluator = ArgbEvaluator()
     private val dots = Collections.synchronizedMap(WeakHashMap<FrameLayout, WeakReference<PrivacyDotView>>())
+
+    fun setGeometry(value: PrivacyDotGeometry) {
+        if (geometry == value) return
+        geometry = value
+        updateDots()
+    }
 
     fun setColor(
         color: Int?,
@@ -169,6 +177,12 @@ internal object PrivacyDotOverlay {
         }
 
         if (refreshSize || dot.visibility != View.VISIBLE) updateSize(area, dot)
+        val density = area.resources.displayMetrics.density
+        dot.translationX = geometry.offsetXDp * density
+        dot.translationY = geometry.offsetYDp * density
+        val scale = geometry.sizePercent / 100f
+        dot.scaleX = scale
+        dot.scaleY = scale
         dot.setDotColor(current.appearance.color)
         dot.alpha = alpha
         dot.visibility = View.VISIBLE

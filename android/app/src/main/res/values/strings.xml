@@ -276,6 +276,9 @@
     <string name="privacy_island_mode_independent">Independent mode</string>
     <string name="privacy_island_mode_independent_summary">Show a separate privacy island</string>
     <string name="privacy_island_dot_position">Position</string>
+    <string name="privacy_island_dot_horizontal_offset">Horizontal offset</string>
+    <string name="privacy_island_dot_vertical_offset">Vertical offset</string>
+    <string name="privacy_island_dot_size">Dot size</string>
     <string name="privacy_island_dot_scope_independent">Independent island only</string>
     <string name="privacy_island_dot">Privacy dot</string>
     <string name="privacy_island_dot_scope">Visibility</string>

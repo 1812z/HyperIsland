@@ -282,6 +282,9 @@
     <string name="privacy_island_mode_independent">独立模式</string>
     <string name="privacy_island_mode_independent_summary">显示一个单独隐私岛</string>
     <string name="privacy_island_dot_position">显示位置</string>
+    <string name="privacy_island_dot_horizontal_offset">横向偏移</string>
+    <string name="privacy_island_dot_vertical_offset">纵向偏移</string>
+    <string name="privacy_island_dot_size">圆点大小</string>
     <string name="privacy_island_dot_scope_independent">仅独立岛</string>
     <string name="privacy_island_dot">隐私圆点</string>
     <string name="privacy_island_dot_scope">显示范围</string>

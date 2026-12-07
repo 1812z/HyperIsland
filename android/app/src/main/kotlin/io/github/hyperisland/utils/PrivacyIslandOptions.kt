@@ -32,6 +32,20 @@ internal enum class PrivacyDotScope(val storageValue: String) {
     }
 }
 
+internal data class PrivacyDotGeometry(
+    val offsetXDp: Int = 0,
+    val offsetYDp: Int = 0,
+    val sizePercent: Int = DEFAULT_SIZE,
+) {
+    companion object {
+        val HORIZONTAL_OFFSET_RANGE = -10..10
+        val VERTICAL_OFFSET_RANGE = -6..6
+        val SIZE_RANGE = 30..150
+        const val DEFAULT_SIZE = 100
+        val DEFAULT = PrivacyDotGeometry()
+    }
+}
+
 internal data class PrivacyIslandOptions(
     val permissionNameSide: PrivacyIslandSide = PrivacyIslandSide.HIDDEN,
     val applicationNameSide: PrivacyIslandSide = PrivacyIslandSide.RIGHT,
@@ -41,6 +55,7 @@ internal data class PrivacyIslandOptions(
     val dotScope: PrivacyDotScope = PrivacyDotScope.PRIMARY_ISLAND,
     val mode: PrivacyIslandMode = PrivacyIslandMode.ATTACHED,
     val autoYield: Boolean = false,
+    val dotGeometry: PrivacyDotGeometry = PrivacyDotGeometry.DEFAULT,
 ) {
     val autoYieldEnabled: Boolean
         get() = mode == PrivacyIslandMode.INDEPENDENT && autoYield
@@ -74,28 +89,33 @@ internal data class PrivacyIslandOptions(
     fun needsKeepIsland(keepIslandEnabled: Boolean): Boolean =
         mode == PrivacyIslandMode.ATTACHED && dotScope == PrivacyDotScope.PRIMARY_ISLAND && !keepIslandEnabled
 
-    fun encode(): String = listOf(
-        permissionNameSide.storageValue,
-        applicationNameSide.storageValue,
-        dotSide.storageValue,
-        PrivacyPermission.entries.filter { it in permissions }.joinToString(",") { it.storageValue },
-        iconSide.storageValue,
-        dotScope.storageValue,
-        mode.storageValue,
-    ).joinToString("|") + if (autoYield) "|true" else ""
+    fun encode(): String = buildList {
+        add(permissionNameSide.storageValue)
+        add(applicationNameSide.storageValue)
+        add(dotSide.storageValue)
+        add(PrivacyPermission.entries.filter { it in permissions }.joinToString(",") { it.storageValue })
+        add(iconSide.storageValue)
+        add(dotScope.storageValue)
+        add(mode.storageValue)
+        if (autoYield || dotGeometry != PrivacyDotGeometry.DEFAULT) add(autoYield.toString())
+        if (dotGeometry != PrivacyDotGeometry.DEFAULT) {
+            add(listOf(dotGeometry.offsetXDp, dotGeometry.offsetYDp, dotGeometry.sizePercent).joinToString(","))
+        }
+    }.joinToString("|")
 
     companion object {
         const val ENABLED_KEY = "pref_keep_island_privacy_hint"
         const val KEY = "pref_keep_island_privacy_options"
 
         fun decode(raw: String): PrivacyIslandOptions {
-            val values = raw.split('|', limit = 8)
+            val values = raw.split('|', limit = 9)
             fun side(index: Int, fallback: PrivacyIslandSide): PrivacyIslandSide =
                 PrivacyIslandSide.entries.firstOrNull { it.storageValue == values.getOrNull(index) }
                     ?: fallback
             val application = side(1, PrivacyIslandSide.RIGHT)
             val permission = side(0, PrivacyIslandSide.HIDDEN)
             val selected = values.getOrElse(3) { "" }.split(',')
+            val geometry = values.getOrNull(8)?.split(',')
             return PrivacyIslandOptions(
                 permissionNameSide = if (permission == application) PrivacyIslandSide.HIDDEN else permission,
                 applicationNameSide = application,
@@ -109,6 +129,14 @@ internal data class PrivacyIslandOptions(
                 mode = PrivacyIslandMode.entries.firstOrNull { it.storageValue == values.getOrNull(6) }
                     ?: PrivacyIslandMode.ATTACHED,
                 autoYield = values.getOrNull(7) == "true",
+                dotGeometry = PrivacyDotGeometry(
+                    offsetXDp = geometry?.getOrNull(0)?.toIntOrNull()
+                        ?.coerceIn(PrivacyDotGeometry.HORIZONTAL_OFFSET_RANGE) ?: 0,
+                    offsetYDp = geometry?.getOrNull(1)?.toIntOrNull()
+                        ?.coerceIn(PrivacyDotGeometry.VERTICAL_OFFSET_RANGE) ?: 0,
+                    sizePercent = geometry?.getOrNull(2)?.toIntOrNull()?.coerceIn(PrivacyDotGeometry.SIZE_RANGE)
+                        ?: PrivacyDotGeometry.DEFAULT_SIZE,
+                ),
             )
         }
     }

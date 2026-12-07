@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -19,6 +20,7 @@ import io.github.hyperisland.compose.component.AppActionTextButton
 import io.github.hyperisland.compose.component.AppCard
 import io.github.hyperisland.compose.component.AppDialog
 import io.github.hyperisland.compose.component.PreferenceDropdown
+import io.github.hyperisland.compose.component.PreferenceSlider
 import io.github.hyperisland.compose.component.PreferenceSwitch
 import io.github.hyperisland.compose.component.SectionTitle
 import io.github.hyperisland.compose.component.SettingsItemMargin
@@ -30,11 +32,13 @@ import io.github.hyperisland.compose.page.settings.extensions.RESTART_SCOPE_ISLA
 import io.github.hyperisland.compose.page.settings.extensions.rememberHookScopeActions
 import io.github.hyperisland.compose.service.KeepIslandService
 import io.github.hyperisland.utils.KEEP_ISLAND_MASTER_KEY
+import io.github.hyperisland.utils.PrivacyDotGeometry
 import io.github.hyperisland.utils.PrivacyDotScope
 import io.github.hyperisland.utils.PrivacyIslandMode
 import io.github.hyperisland.utils.PrivacyIslandOptions
 import io.github.hyperisland.utils.PrivacyIslandSide
 import io.github.hyperisland.utils.PrivacyPermission
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.Text
@@ -59,9 +63,10 @@ internal fun PrivacyIslandPage(
 
     fun update(value: PrivacyIslandOptions) {
         if (options == value) return
+        val geometryOnly = options.copy(dotGeometry = value.dotGeometry) == value
         options = value
         prefs.setPrivacyIslandOptions(value)
-        KeepIslandService.refresh(context)
+        if (!geometryOnly) KeepIslandService.refresh(context)
     }
 
     HookExtensionScaffold(
@@ -147,6 +152,26 @@ internal fun PrivacyIslandPage(
                     choices = listOf(PrivacyIslandSide.LEFT, PrivacyIslandSide.RIGHT),
                     selected = options.dotSide,
                 ) { side -> update(options.copy(dotSide = side)) }
+                val geometry = options.dotGeometry
+                DotGeometrySlider(
+                    title = stringResource(R.string.privacy_island_dot_horizontal_offset),
+                    value = geometry.offsetXDp,
+                    range = PrivacyDotGeometry.HORIZONTAL_OFFSET_RANGE,
+                    defaultValue = 0,
+                ) { value -> update(options.copy(dotGeometry = options.dotGeometry.copy(offsetXDp = value))) }
+                DotGeometrySlider(
+                    title = stringResource(R.string.privacy_island_dot_vertical_offset),
+                    value = geometry.offsetYDp,
+                    range = PrivacyDotGeometry.VERTICAL_OFFSET_RANGE,
+                    defaultValue = 0,
+                ) { value -> update(options.copy(dotGeometry = options.dotGeometry.copy(offsetYDp = value))) }
+                DotGeometrySlider(
+                    title = stringResource(R.string.privacy_island_dot_size),
+                    value = geometry.sizePercent,
+                    range = PrivacyDotGeometry.SIZE_RANGE,
+                    defaultValue = PrivacyDotGeometry.DEFAULT_SIZE,
+                    percent = true,
+                ) { value -> update(options.copy(dotGeometry = options.dotGeometry.copy(sizePercent = value))) }
                 PreferenceDropdown(
                     title = stringResource(R.string.privacy_island_dot_scope),
                     summary = if (options.needsKeepIsland(keepIslandEnabled.value)) {
@@ -205,6 +230,33 @@ internal fun PrivacyIslandPage(
             }
         }
     }
+}
+
+@Composable
+private fun DotGeometrySlider(
+    title: String,
+    value: Int,
+    range: IntRange,
+    defaultValue: Int,
+    percent: Boolean = false,
+    onCommit: (Int) -> Unit,
+) {
+    var draft by remember(value) { mutableIntStateOf(value) }
+    PreferenceSlider(
+        title = title,
+        icon = null,
+        value = draft.toFloat(),
+        valueText = if (percent) "$draft%" else "$draft dp",
+        valueRange = range.first.toFloat()..range.last.toFloat(),
+        steps = range.last - range.first - 1,
+        resetVisible = draft != defaultValue,
+        onReset = {
+            draft = defaultValue
+            onCommit(draft)
+        },
+        onValueChange = { draft = it.roundToInt().coerceIn(range) },
+        onValueChangeFinished = { onCommit(draft) },
+    )
 }
 
 @Composable
