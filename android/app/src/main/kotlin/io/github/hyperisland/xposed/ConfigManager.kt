@@ -1,6 +1,7 @@
 package io.github.hyperisland.xposed
 
 import android.content.SharedPreferences
+import io.github.hyperisland.utils.KeepIslandWidth
 import io.github.libxposed.api.XposedModule
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -526,6 +527,8 @@ object ConfigManager {
         "pref_keep_island_show_notification",
         "pref_keep_island_auto_hide",
         "pref_keep_island_hide_landscape",
+        KeepIslandWidth.ENABLED_KEY,
+        KeepIslandWidth.WIDTH_KEY,
         "pref_keep_island_highlight_color",
         "pref_keep_island_left_highlight",
         "pref_keep_island_right_highlight",

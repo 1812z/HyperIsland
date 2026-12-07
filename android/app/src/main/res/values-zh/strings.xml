@@ -268,6 +268,8 @@
     <string name="keep_island_auto_hide_summary">通知到来时自动隐藏空白岛，通知消失后自动恢复</string>
     <string name="keep_island_hide_landscape">横屏时隐藏</string>
     <string name="keep_island_hide_landscape_summary">横屏时自动隐藏常驻岛，回到竖屏时恢复</string>
+    <string name="keep_island_fixed_width_enabled">强制覆盖常驻岛宽度</string>
+    <string name="keep_island_fixed_width">固定宽度</string>
     <string name="keep_island_privacy_hint">隐私岛</string>
     <string name="privacy_island_customization">隐私岛参数自定义</string>
     <string name="privacy_island_permission_name">显示权限名称</string>

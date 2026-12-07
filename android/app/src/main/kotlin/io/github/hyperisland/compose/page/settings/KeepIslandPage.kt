@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,6 +57,7 @@ import io.github.hyperisland.compose.component.ColorPaletteDialog
 import io.github.hyperisland.compose.component.DetailPage
 import io.github.hyperisland.compose.component.PageTabRow
 import io.github.hyperisland.compose.component.PreferenceDropdown
+import io.github.hyperisland.compose.component.PreferenceSlider
 import io.github.hyperisland.compose.component.PreferenceSwitch
 import io.github.hyperisland.compose.component.SectionTitle
 import io.github.hyperisland.compose.component.SettingsAction
@@ -72,6 +74,7 @@ import io.github.hyperisland.compose.data.KeepIslandProfile
 import io.github.hyperisland.compose.data.KeepIslandScene
 import io.github.hyperisland.compose.data.KeepIslandSettings
 import io.github.hyperisland.compose.service.KeepIslandService
+import io.github.hyperisland.utils.KeepIslandWidth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -93,6 +96,30 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import io.github.hyperisland.compose.component.LAYER_ENTER_DURATION
 import io.github.hyperisland.compose.component.LAYER_EXIT_DURATION
 import java.io.File
+import kotlin.math.roundToInt
+
+@Composable
+private fun KeepIslandSettingsVisibility(visible: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically(
+            animationSpec = tween(LAYER_ENTER_DURATION, easing = FastOutSlowInEasing),
+            expandFrom = Alignment.Top,
+        ) + slideInVertically(
+            animationSpec = tween(LAYER_ENTER_DURATION, easing = FastOutSlowInEasing),
+            initialOffsetY = { -it / 4 },
+        ) + fadeIn(tween(LAYER_ENTER_DURATION / 2)),
+        exit = shrinkVertically(
+            animationSpec = tween(LAYER_EXIT_DURATION, easing = FastOutSlowInEasing),
+            shrinkTowards = Alignment.Top,
+        ) + slideOutVertically(
+            animationSpec = tween(LAYER_EXIT_DURATION, easing = FastOutSlowInEasing),
+            targetOffsetY = { -it / 4 },
+        ) + fadeOut(tween(LAYER_EXIT_DURATION / 2)),
+    ) {
+        content()
+    }
+}
 
 @Composable
 internal fun KeepIslandPage(
@@ -239,6 +266,29 @@ internal fun KeepIslandPage(
                         checked = settings.hideLandscape,
                         enabled = settings.masterEnabled,
                     ) { update(settings.copy(hideLandscape = it)) }
+                }
+                PreferenceSwitch(
+                    title = stringResource(R.string.keep_island_fixed_width_enabled),
+                    summary = null,
+                    icon = null,
+                    checked = settings.fixedWidthEnabled,
+                    enabled = settings.masterEnabled,
+                ) { update(settings.copy(fixedWidthEnabled = it)) }
+                val showFixedWidth = settings.masterEnabled && settings.fixedWidthEnabled
+                KeepIslandSettingsVisibility(visible = showFixedWidth) {
+                    var draftWidth by remember(settings.fixedWidthDp) { mutableIntStateOf(settings.fixedWidthDp) }
+                    PreferenceSlider(
+                        title = stringResource(R.string.keep_island_fixed_width),
+                        icon = null,
+                        value = draftWidth.toFloat(),
+                        valueText = stringResource(R.string.dp_value, draftWidth),
+                        valueRange = KeepIslandWidth.MIN_DP.toFloat()..KeepIslandWidth.MAX_DP.toFloat(),
+                        steps = KeepIslandWidth.MAX_DP - KeepIslandWidth.MIN_DP - 1,
+                        onValueChange = { draftWidth = it.roundToInt() },
+                        onValueChangeFinished = {
+                            if (showFixedWidth) update(settings.copy(fixedWidthDp = draftWidth))
+                        },
+                    )
                 }
             }
         }
@@ -451,23 +501,7 @@ private fun KeepIslandSceneContent(
                     checked = profile.islandEnabled,
                     enabled = sceneControlsEnabled,
                 ) { checked -> updateProfile { it.copy(islandEnabled = checked) } }
-                AnimatedVisibility(
-                    visible = profile.islandEnabled,
-                    enter = expandVertically(
-                        animationSpec = tween(LAYER_ENTER_DURATION, easing = FastOutSlowInEasing),
-                        expandFrom = Alignment.Top,
-                    ) + slideInVertically(
-                        animationSpec = tween(LAYER_ENTER_DURATION, easing = FastOutSlowInEasing),
-                        initialOffsetY = { -it / 4 },
-                    ) + fadeIn(tween(LAYER_ENTER_DURATION / 2)),
-                    exit = shrinkVertically(
-                        animationSpec = tween(LAYER_EXIT_DURATION, easing = FastOutSlowInEasing),
-                        shrinkTowards = Alignment.Top,
-                    ) + slideOutVertically(
-                        animationSpec = tween(LAYER_EXIT_DURATION, easing = FastOutSlowInEasing),
-                        targetOffsetY = { -it / 4 },
-                    ) + fadeOut(tween(LAYER_EXIT_DURATION / 2)),
-                ) {
+                KeepIslandSettingsVisibility(visible = profile.islandEnabled) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         ContentAction(
                             title = stringResource(R.string.keep_island_left_content),

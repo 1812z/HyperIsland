@@ -8,6 +8,7 @@ import android.util.Log
 import io.github.hyperisland.compose.data.FlutterPrefsRepository
 import io.github.hyperisland.pet.CatDenSettings
 import io.github.hyperisland.pet.PetIslandNotification
+import io.github.hyperisland.utils.KeepIslandWidth
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import java.io.InputStream
@@ -493,6 +494,8 @@ class XposedPrefsSyncApp : Application(), XposedServiceHelper.OnServiceListener 
             "pref_keep_island_show_notification",
             "pref_keep_island_auto_hide",
             "pref_keep_island_hide_landscape",
+            KeepIslandWidth.ENABLED_KEY,
+            KeepIslandWidth.WIDTH_KEY,
             "pref_keep_island_highlight_color",
             "pref_keep_island_left_highlight",
             "pref_keep_island_right_highlight",

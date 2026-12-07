@@ -4,6 +4,7 @@ import io.github.hyperisland.xposed.hook.SystemUI.DynamicIslandVisibilityHook
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.IslandBlurHook
 import io.github.hyperisland.xposed.hook.SystemUI.outline.IslandOutlineHook
 import io.github.hyperisland.xposed.hook.SystemUI.geometry.BigIslandMinWidthHook
+import io.github.hyperisland.xposed.hook.SystemUI.geometry.IslandFixedWidthHook
 import io.github.hyperisland.xposed.hook.SystemUI.geometry.IslandIconHook
 import io.github.hyperisland.xposed.hook.SystemUI.geometry.IslandTextSizeHook
 import io.github.hyperisland.xposed.hook.SystemUI.geometry.IslandTopOffsetHook
@@ -111,6 +112,7 @@ class HyperIslandModule : XposedModule() {
                 MarqueeHook.init(this, param)
                 IslandTextSizeHook.init(this, param)
                 BigIslandMinWidthHook.init(this, param)
+                IslandFixedWidthHook.init(this, param)
                 IslandIconHook.init(this, param)
                 IslandIconColorHook.init(this, param)
                 UnlockAllFocusHook.init(this, param)
