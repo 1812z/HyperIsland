@@ -3,7 +3,7 @@
 # （该脚本编译时 catalog 尚未建立），其版本不在本文件中管理。
 agp = "9.5.3"
 junit = "4.13.2"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 
 # AndroidX / Jetpack
 activityCompose = "1.13.0"
@@ -11,10 +11,10 @@ navigationEvent = "1.2.0"
 graphicsShapes = "1.1.0"
 
 # Compose
-composeFoundation = "1.12.2"
+composeFoundation = "1.13.0"
 
 # UI
-miuix = "0.9.5-rc03"
+miuix = "0.9.5-rc05"
 iconics = "5.6.0"
 communityMaterialTypeface = "7.0.96.1-kotlin"
 
