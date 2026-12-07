@@ -10,6 +10,7 @@ import android.widget.LinearLayout
 import io.github.hyperisland.utils.PrivacyIslandOptions
 import io.github.hyperisland.utils.PrivacyIslandSide
 import io.github.hyperisland.xposed.ConfigManager
+import io.github.hyperisland.xposed.hook.SystemUI.DynamicIslandVisibilityHook
 import io.github.hyperisland.xposed.utils.HookUtils
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
@@ -53,6 +54,15 @@ object PrivacyDotAnchorHook : BaseHook() {
         Collections.newSetFromMap(WeakHashMap<Class<*>, Boolean>())
     )
     override fun getTag() = TAG
+
+    internal fun attachAvoidanceSlots(side: PrivacyIslandSide) {
+        DynamicIslandVisibilityHook.visitSmallAndExpandedSlots { key, area, expanded ->
+            val host = KeepIslandHook.privacyDotHost(key)
+            if (host != PrivacyDotHost.INDEPENDENT_ISLAND) {
+                PrivacyDotOverlay.attach(area, side, host, slotRoot = true, expanded = expanded)
+            }
+        }
+    }
 
     override fun onInit(module: XposedModule, param: PackageLoadedParam) {
         HOLDER_CLASSES.forEach { className ->

@@ -145,6 +145,7 @@ object KeepIslandHook : BaseHook() {
     private var privacyInstalled = false
     private var privacyEnabled = false
     private var privacyOptions = PrivacyIslandOptions()
+    private var privacyYielding = false
     private var observedPrivacyAccess = PrivacyAccessSnapshot()
     private val privacySettingsRefresh = Runnable { refreshPrivacyOptions(refreshContent = true) }
 
@@ -165,6 +166,12 @@ object KeepIslandHook : BaseHook() {
         independentIslandExpanded = null
     }
     private var privacyPhaseRunnable: Runnable? = null
+    private val restoreIndependentPrivacyIsland = Runnable {
+        val occupied = DynamicIslandVisibilityHook.currentSlotKeys()?.any(::blocksIndependentPrivacyIsland)
+        if (privacyYielding && privacyAvoidanceEnabled() && occupied != true) {
+            setPrivacyYielding(false)
+        }
+    }
 
     private var restoreRunnable: Runnable? = null
     @Volatile
@@ -294,6 +301,7 @@ object KeepIslandHook : BaseHook() {
             return
         }
         val context = appContext ?: return
+        DynamicIslandVisibilityHook.currentSlotKeys()?.let(::reconcilePrivacyAvoidance)
         val current = privacyTakeover
         if (selectedAccess.categories.isEmpty()) {
             // Leave a short access visible for the full takeover duration.
@@ -321,6 +329,10 @@ object KeepIslandHook : BaseHook() {
         if (modeChanged) cancelPrivacyTakeover(restore = refreshContent)
         privacyEnabled = enabled
         privacyOptions = next
+        mainHandler.removeCallbacks(restoreIndependentPrivacyIsland)
+        privacyYielding = privacyAvoidanceEnabled() &&
+            (DynamicIslandVisibilityHook.currentSlotKeys()?.any(::blocksIndependentPrivacyIsland) ?: privacyYielding)
+        DynamicIslandVisibilityHook.requestSlotRead()
         privacyAccess = observedPrivacyAccess.forPermissions(next.permissions)
         if (!enabled || privacyAccess.categories.isEmpty()) {
             cancelPrivacyTakeover(restore = refreshContent)
@@ -331,6 +343,36 @@ object KeepIslandHook : BaseHook() {
             showPrivacyTakeover(context)
         } else {
             renderPrivacyTakeover(context, expanded = privacyTakeover?.expanded == true, refreshContent = refreshContent)
+        }
+    }
+
+    private fun privacyAvoidanceEnabled(): Boolean = privacyEnabled && privacyOptions.autoYieldEnabled
+
+    private fun blocksIndependentPrivacyIsland(key: String): Boolean =
+        privacyDotHost(key) != PrivacyDotHost.INDEPENDENT_ISLAND
+
+    private fun reconcilePrivacyAvoidance(keys: Set<String>) {
+        if (!privacyAvoidanceEnabled()) return
+        if (keys.any(::blocksIndependentPrivacyIsland)) {
+            mainHandler.removeCallbacks(restoreIndependentPrivacyIsland)
+            if (!privacyYielding) {
+                setPrivacyYielding(true)
+            } else if (privacyAccess.dotAccess != null) {
+                PrivacyDotAnchorHook.attachAvoidanceSlots(privacyOptions.dotSide)
+            }
+        } else if (privacyYielding && !mainHandler.hasCallbacks(restoreIndependentPrivacyIsland)) {
+            mainHandler.postDelayed(restoreIndependentPrivacyIsland, RESTORE_DELAY_MS)
+        }
+    }
+
+    private fun setPrivacyYielding(value: Boolean) {
+        if (privacyYielding == value) return
+        privacyYielding = value
+        val context = appContext ?: return
+        if (privacyAccess.categories.isNotEmpty()) {
+            renderPrivacyTakeover(context, expanded = false)
+        } else if (value) {
+            cancelPrivacyTakeover(restore = false)
         }
     }
 
@@ -373,7 +415,8 @@ object KeepIslandHook : BaseHook() {
             return
         }
         val packageName = privacyAccess.packageName
-        val permissionNames = if (expanded && privacyOptions.permissionNameSide != PrivacyIslandSide.HIDDEN) {
+        val expandContent = expanded && !privacyYielding
+        val permissionNames = if (expandContent && privacyOptions.permissionNameSide != PrivacyIslandSide.HIDDEN) {
             val resources = context.moduleContext().resources
             val separator = runCatching { resources.getString(R.string.privacy_island_name_separator) }
                 .getOrDefault(", ")
@@ -382,11 +425,11 @@ object KeepIslandHook : BaseHook() {
                     .getOrDefault(access.permission.storageValue)
             }
         } else ""
-        val applicationName = if (expanded && privacyOptions.applicationNameSide != PrivacyIslandSide.HIDDEN) {
+        val applicationName = if (expandContent && privacyOptions.applicationNameSide != PrivacyIslandSide.HIDDEN) {
             applicationLabel(context, packageName)
         } else ""
         val texts = privacyOptions.visibleTexts(permissionNames, applicationName)
-        val showExpanded = expanded && privacyOptions.hasExpandedContent(texts)
+        val showExpanded = expandContent && privacyOptions.hasExpandedContent(texts)
         val wasExpanded = privacyTakeover?.expanded == true
         if (!showExpanded) cancelPrivacyPhase()
         val iconSide = if (showExpanded) privacyOptions.iconSide else PrivacyIslandSide.HIDDEN
@@ -405,7 +448,11 @@ object KeepIslandHook : BaseHook() {
             texts = texts.first.ifBlank { " " } to texts.second,
         )
         privacyTakeover = takeover
-        if (privacyOptions.mode == PrivacyIslandMode.INDEPENDENT) {
+        if (privacyYielding) {
+            mainHandler.removeCallbacks(removeIndependentPrivacyIsland)
+            removeIndependentPrivacyIsland.run()
+            PrivacyDotAnchorHook.attachAvoidanceSlots(privacyOptions.dotSide)
+        } else if (privacyOptions.mode == PrivacyIslandMode.INDEPENDENT) {
             updateIndependentPrivacyIsland(context, takeover)
         } else if (refreshContent && (showExpanded || wasExpanded)) {
             updateKeepIslandContent(context, force = true)
@@ -453,15 +500,16 @@ object KeepIslandHook : BaseHook() {
             PrivacyDotOverlay.setColor(null)
             return
         }
-        val host = when (privacyOptions.mode) {
-            PrivacyIslandMode.ATTACHED -> PrivacyDotHost.KEEP_ISLAND
-            PrivacyIslandMode.INDEPENDENT -> PrivacyDotHost.INDEPENDENT_ISLAND
-        }
+        val host = if (privacyOptions.mode == PrivacyIslandMode.INDEPENDENT && !privacyYielding) {
+            PrivacyDotHost.INDEPENDENT_ISLAND
+        } else PrivacyDotHost.KEEP_ISLAND
         PrivacyDotOverlay.setColor(
             color = Color.parseColor(access.color),
             side = side,
             primaryHost = host,
-            showOnOtherIslands = !takeover.expanded && privacyOptions.dotScope == PrivacyDotScope.ALL_ISLANDS,
+            showOnOtherIslands = privacyYielding ||
+                (!takeover.expanded && privacyOptions.dotScope == PrivacyDotScope.ALL_ISLANDS),
+            avoiding = privacyYielding,
         )
     }
 
@@ -696,7 +744,7 @@ object KeepIslandHook : BaseHook() {
                 val window = chain.thisObject
                 if (key != null && window != null) {
                     val handoff = closeHandoff
-                    if (key == immediateRemovalKey.get() ||
+                    if ((isKeepIslandKey(key) && key == immediateRemovalKey.get()) ||
                         (handoff != null && handoff.keepKey == key && handoff.window.get() === window)
                     ) {
                         removedKeepSlot = RemovedKeepSlot(window, key)
@@ -744,14 +792,21 @@ object KeepIslandHook : BaseHook() {
 
     private fun prepareIncomingIsland(access: AppCloseAccess, window: View, incoming: Any) {
         val key = access.key(incoming) ?: return
-        if (isKeepIslandKey(key)) {
-            if (removedKeepSlot?.window?.get() === window) removedKeepSlot = null
-            return
-        }
-        if (!autoHideTrackingEnabled || !posted || closeHandoff != null ||
-            immediateRemovalKey.get() != null || SingleIslandDispatchHook.isActive() ||
+        if (isKeepIslandKey(key) && removedKeepSlot?.window?.get() === window) removedKeepSlot = null
+        if (immediateRemovalKey.get() != null || SingleIslandDispatchHook.isActive() ||
             !window.isAttachedToWindow || access.isRebuilding(window) || access.isEmbedded(incoming)
         ) return
+        if (privacyAvoidanceEnabled() && independentIslandExpanded != null && blocksIndependentPrivacyIsland(key)) {
+            val privacyKey = DynamicIslandVisibilityHook.currentSlotKeys(window)
+                ?.firstOrNull { !blocksIndependentPrivacyIsland(it) }
+            if (privacyKey != null) {
+                access.getController.invoke(window)?.let { removeIslandWithoutAnimation(access, it, privacyKey) }
+            }
+            mainHandler.removeCallbacks(restoreIndependentPrivacyIsland)
+            setPrivacyYielding(true)
+            DynamicIslandVisibilityHook.requestSlotRead()
+        }
+        if (!autoHideTrackingEnabled || !posted || closeHandoff != null || !hidesKeepIsland(key)) return
         val currentSlots = access.slots(window)
         val keepKey = currentSlots.firstNotNullOfOrNull { access.key(it)?.takeIf(::isKeepIslandKey) }
             ?: return
@@ -759,7 +814,7 @@ object KeepIslandHook : BaseHook() {
         val context = appContext ?: return
         // The window dispatches AddDynamicIsland after its foreground/mini-window checks.
         // Slot allocation and animation for this event have yet to run.
-        removeKeepSlot(access, controller, keepKey)
+        removeIslandWithoutAnimation(access, controller, keepKey)
         markRealIslandVisible(context, key)
         DynamicIslandVisibilityHook.requestSlotRead()
         diag {
@@ -768,10 +823,10 @@ object KeepIslandHook : BaseHook() {
         }
     }
 
-    private fun removeKeepSlot(access: AppCloseAccess, controller: Any, keepKey: String) {
-        immediateRemovalKey.set(keepKey)
+    private fun removeIslandWithoutAnimation(access: AppCloseAccess, controller: Any, key: String) {
+        immediateRemovalKey.set(key)
         try {
-            access.removeIsland.invoke(controller, keepKey)
+            access.removeIsland.invoke(controller, key)
         } finally {
             immediateRemovalKey.remove()
         }
@@ -798,7 +853,7 @@ object KeepIslandHook : BaseHook() {
         val timeout = Runnable { finishCloseHandoff(access, handoff, expired = true) }
         closeHandoffTimeout = timeout
         mainHandler.postDelayed(timeout, CLOSE_HANDOFF_TIMEOUT_MS)
-        removeKeepSlot(access, controller, keepKey)
+        removeIslandWithoutAnimation(access, controller, keepKey)
         diag {
             val removed = access.slots(window).none { access.key(it) == keepKey }
             "app-close handoff prepared pkg=$pkg key=$keepKey removedBeforePrediction=$removed"
@@ -880,7 +935,7 @@ object KeepIslandHook : BaseHook() {
     private fun handleIslandVisibilityEvent(event: DynamicIslandVisibilityHook.Event) {
         val ctx = appContext ?: return
         if (!autoHideTrackingEnabled) return
-        if (event.global || isKeepIslandKey(event.key) || event.sourceChannel == KEEP_ISLAND_CHANNEL) return
+        if (event.global || !hidesKeepIsland(event.key) || event.sourceChannel == KEEP_ISLAND_CHANNEL) return
         if (DynamicIslandVisibilityHook.hasSlotWindow()) {
             DynamicIslandVisibilityHook.requestSlotRead()
             return
@@ -895,6 +950,7 @@ object KeepIslandHook : BaseHook() {
 
     private fun handleIslandSlots(keys: Set<String>) {
         val context = appContext ?: return
+        reconcilePrivacyAvoidance(keys)
         if (!autoHideTrackingEnabled) return
         val wasOccupied = activeRealKeys.isNotEmpty()
         replaceRealIslandKeys(keys)
@@ -914,9 +970,13 @@ object KeepIslandHook : BaseHook() {
     }
 
     private fun replaceRealIslandKeys(keys: Set<String>) {
-        activeRealKeys.retainAll(keys)
-        keys.filterNotTo(activeRealKeys, ::isKeepIslandKey)
+        val blockers = keys.filter(::hidesKeepIsland)
+        activeRealKeys.retainAll(blockers)
+        activeRealKeys.addAll(blockers)
     }
+
+    private fun hidesKeepIsland(key: String): Boolean =
+        !isKeepIslandKey(key) && (!privacyAvoidanceEnabled() || blocksIndependentPrivacyIsland(key))
 
     private fun registerIslandVisibilityListener() {
         if (islandVisibilityListenerRegistered) return

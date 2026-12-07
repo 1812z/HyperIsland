@@ -97,6 +97,14 @@ internal fun PrivacyIslandPage(
                     items = PrivacyIslandMode.entries.map { stringResource(it.labelRes) },
                     selectedIndex = options.mode.ordinal,
                 ) { index -> update(options.copy(mode = PrivacyIslandMode.entries[index])) }
+                if (options.mode == PrivacyIslandMode.INDEPENDENT) {
+                    PreferenceSwitch(
+                        title = stringResource(R.string.privacy_island_auto_yield),
+                        summary = stringResource(R.string.privacy_island_auto_yield_summary),
+                        icon = null,
+                        checked = options.autoYield,
+                    ) { value -> update(options.copy(autoYield = value)) }
+                }
                 SidePreference(
                     title = stringResource(R.string.privacy_island_icon),
                     choices = listOf(PrivacyIslandSide.HIDDEN, PrivacyIslandSide.LEFT, PrivacyIslandSide.RIGHT),

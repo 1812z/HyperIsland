@@ -269,6 +269,8 @@
     <string name="privacy_island_permission_name">Show permission names</string>
     <string name="privacy_island_application_name">Show app name</string>
     <string name="privacy_island_display_mode">Display mode</string>
+    <string name="privacy_island_auto_yield">Auto-yield</string>
+    <string name="privacy_island_auto_yield_summary">Show only an attached privacy dot when another island is visible</string>
     <string name="privacy_island_mode_attached">Attached mode</string>
     <string name="privacy_island_mode_attached_summary">Attach privacy indicators to other islands</string>
     <string name="privacy_island_mode_independent">Independent mode</string>

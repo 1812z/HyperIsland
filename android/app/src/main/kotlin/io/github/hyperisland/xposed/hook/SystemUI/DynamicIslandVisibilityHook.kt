@@ -8,6 +8,7 @@ import android.os.Looper
 import android.graphics.Region
 import android.service.notification.StatusBarNotification
 import android.view.View
+import android.widget.FrameLayout
 import io.github.hyperisland.xposed.log
 import io.github.hyperisland.xposed.hook.BaseHook
 import io.github.hyperisland.xposed.utils.HookUtils
@@ -97,12 +98,16 @@ object DynamicIslandVisibilityHook : BaseHook() {
             "getCurrentBigIslandState", "getCurrentSmallIslandState",
             "getCurrentExpandedState", "getCurrentTempShowBigIslandState",
         ).map { windowClass.getMethod(it) }
-        fun keys(window: View): Set<String> = slots.mapNotNullTo(mutableSetOf()) { slot ->
-            val content = slot.invoke(window) ?: return@mapNotNullTo null
-            val stateName = state.invoke(content)?.javaClass?.simpleName
-            if (stateName in occupiedStates) key.invoke(content) as? String else null
+        fun occupied(window: View): List<OccupiedSlot> = slots.mapNotNull { slot ->
+            val content = slot.invoke(window) ?: return@mapNotNull null
+            val stateName = state.invoke(content)?.javaClass?.simpleName ?: return@mapNotNull null
+            if (stateName !in occupiedStates) return@mapNotNull null
+            val islandKey = key.invoke(content) as? String ?: return@mapNotNull null
+            OccupiedSlot(content, stateName, islandKey)
         }
     }
+
+    private class OccupiedSlot(val content: Any, val state: String, val key: String)
 
     private class SlotWindow(window: View, val access: SlotAccess) {
         val view = WeakReference(window)
@@ -170,10 +175,27 @@ object DynamicIslandVisibilityHook : BaseHook() {
     }
 
     // An empty set means an attached window was read successfully and has no occupied slots.
-    internal fun currentSlotKeys(): Set<String>? {
+    internal fun currentSlotKeys(expectedWindow: View? = null): Set<String>? =
+        readOccupiedSlots(expectedWindow)?.mapTo(mutableSetOf()) { it.key }
+
+    private fun readOccupiedSlots(expectedWindow: View? = null): List<OccupiedSlot>? {
         val tracked = slotWindow ?: return null
         val window = tracked.view.get()?.takeIf { it.isAttachedToWindow } ?: return null
-        return runCatching { tracked.access.keys(window) }.getOrNull()
+        if (expectedWindow != null && window !== expectedWindow) return null
+        return runCatching { tracked.access.occupied(window) }.getOrNull()
+    }
+
+    internal fun visitSmallAndExpandedSlots(action: (String, FrameLayout, Boolean) -> Unit) {
+        for (slot in readOccupiedSlots().orEmpty()) {
+            val expanded = slot.state == "Expanded"
+            if (!expanded && slot.state != "SmallIsland") continue
+            val real = invokeNoArg(slot.content, if (expanded) "getExpandedView" else "getSmallIslandView")
+            val fake = invokeNoArg(slot.content, "getFakeView")?.let {
+                invokeNoArg(it, if (expanded) "getFakeExpandedView" else "getFakeSmallIsland")
+            }
+            if (real is FrameLayout) action(slot.key, real, expanded)
+            if (fake is FrameLayout) action(slot.key, fake, expanded)
+        }
     }
 
     internal fun hasSlotWindow(): Boolean =

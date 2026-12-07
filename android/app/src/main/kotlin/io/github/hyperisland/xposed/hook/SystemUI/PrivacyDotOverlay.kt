@@ -35,6 +35,7 @@ internal object PrivacyDotOverlay {
         val side: PrivacyIslandSide,
         val primaryHost: PrivacyDotHost,
         val showOnOtherIslands: Boolean,
+        val avoiding: Boolean,
     )
 
     private data class Frame(val appearance: Appearance, val alpha: Float, val otherIslandsAlpha: Float)
@@ -50,8 +51,9 @@ internal object PrivacyDotOverlay {
         side: PrivacyIslandSide = PrivacyIslandSide.RIGHT,
         primaryHost: PrivacyDotHost = PrivacyDotHost.KEEP_ISLAND,
         showOnOtherIslands: Boolean = false,
+        avoiding: Boolean = false,
     ) {
-        val next = color?.let { Appearance(it, side, primaryHost, showOnOtherIslands) }
+        val next = color?.let { Appearance(it, side, primaryHost, showOnOtherIslands, avoiding) }
         if (target == next) return
         target = next
         transitionToTarget()
@@ -65,7 +67,8 @@ internal object PrivacyDotOverlay {
         val current = frame
         val next = target
         if (current != null &&
-            (current.appearance.side != next?.side || current.appearance.primaryHost != next.primaryHost)
+            (current.appearance.side != next?.side ||
+                (current.appearance.primaryHost != next.primaryHost && !next.avoiding))
         ) {
             // Finish fading the old dot before moving it.
             animate(current, current.copy(alpha = 0f, otherIslandsAlpha = 0f)) {
@@ -126,14 +129,21 @@ internal object PrivacyDotOverlay {
         }
     }
 
-    fun attach(area: FrameLayout, side: PrivacyIslandSide, host: PrivacyDotHost?) {
+    fun attach(
+        area: FrameLayout,
+        side: PrivacyIslandSide,
+        host: PrivacyDotHost?,
+        slotRoot: Boolean = false,
+        expanded: Boolean = false,
+    ) {
         val dot = synchronized(dots) {
             val existing = dots[area]?.get()
-            if (existing != null && existing.parent === area) {
+            if (existing != null && existing.parent === area && existing.side == side) {
                 existing
             } else {
                 if (dots.size >= MAX_AREAS && area !in dots) return
-                PrivacyDotView(area.context, side).also { view ->
+                if (existing?.parent === area) area.removeView(existing)
+                PrivacyDotView(area.context, side, slotRoot, expanded).also { view ->
                     area.addView(view, FrameLayout.LayoutParams(1, 1))
                     dots[area] = WeakReference(view)
                 }
@@ -145,7 +155,10 @@ internal object PrivacyDotOverlay {
 
     private fun apply(area: FrameLayout, dot: PrivacyDotView, refreshSize: Boolean = true) {
         val current = frame
-        if (current == null || current.appearance.side != dot.side) {
+        if (current == null || current.appearance.side != dot.side ||
+            (dot.slotRoot && !current.appearance.avoiding) ||
+            (current.appearance.avoiding && dot.host == PrivacyDotHost.INDEPENDENT_ISLAND)
+        ) {
             dot.visibility = View.GONE
             return
         }
@@ -164,13 +177,19 @@ internal object PrivacyDotOverlay {
     private fun updateSize(area: FrameLayout, dot: PrivacyDotView) {
         val density = area.resources.displayMetrics.density
         val diameter = resolveDiameter(area, density)
-        val position = if (dot.side == PrivacyIslandSide.LEFT) Gravity.END else Gravity.START
-        val gravity = position or Gravity.CENTER_VERTICAL
+        val start = (dot.side == PrivacyIslandSide.LEFT) == dot.slotRoot
+        val position = if (start) Gravity.START else Gravity.END
+        val gravity = position or if (dot.expanded) Gravity.TOP else Gravity.CENTER_VERTICAL
         val params = dot.layoutParams as FrameLayout.LayoutParams
         if (params.width != diameter || params.height != diameter || params.gravity != gravity) {
             params.width = diameter
             params.height = diameter
             params.gravity = gravity
+            if (dot.slotRoot) {
+                val inset = (4 * density).toInt()
+                if (start) params.marginStart = inset else params.marginEnd = inset
+                if (dot.expanded) params.topMargin = inset
+            }
             dot.layoutParams = params
         }
     }
@@ -193,7 +212,12 @@ internal object PrivacyDotOverlay {
         return null
     }
 
-    private class PrivacyDotView(context: android.content.Context, val side: PrivacyIslandSide) : View(context) {
+    private class PrivacyDotView(
+        context: android.content.Context,
+        val side: PrivacyIslandSide,
+        val slotRoot: Boolean,
+        val expanded: Boolean,
+    ) : View(context) {
         var host = PrivacyDotHost.OTHER
         private val circle = GradientDrawable().apply { shape = GradientDrawable.OVAL }
         private var dotColor: Int? = null

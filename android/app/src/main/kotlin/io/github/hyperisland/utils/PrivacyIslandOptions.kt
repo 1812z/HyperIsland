@@ -40,7 +40,11 @@ internal data class PrivacyIslandOptions(
     val iconSide: PrivacyIslandSide = PrivacyIslandSide.LEFT,
     val dotScope: PrivacyDotScope = PrivacyDotScope.PRIMARY_ISLAND,
     val mode: PrivacyIslandMode = PrivacyIslandMode.ATTACHED,
+    val autoYield: Boolean = false,
 ) {
+    val autoYieldEnabled: Boolean
+        get() = mode == PrivacyIslandMode.INDEPENDENT && autoYield
+
     fun movePermissionName(side: PrivacyIslandSide): PrivacyIslandOptions = copy(
         permissionNameSide = side,
         applicationNameSide = if (side != PrivacyIslandSide.HIDDEN && side == applicationNameSide) {
@@ -78,14 +82,14 @@ internal data class PrivacyIslandOptions(
         iconSide.storageValue,
         dotScope.storageValue,
         mode.storageValue,
-    ).joinToString("|")
+    ).joinToString("|") + if (autoYield) "|true" else ""
 
     companion object {
         const val ENABLED_KEY = "pref_keep_island_privacy_hint"
         const val KEY = "pref_keep_island_privacy_options"
 
         fun decode(raw: String): PrivacyIslandOptions {
-            val values = raw.split('|', limit = 7)
+            val values = raw.split('|', limit = 8)
             fun side(index: Int, fallback: PrivacyIslandSide): PrivacyIslandSide =
                 PrivacyIslandSide.entries.firstOrNull { it.storageValue == values.getOrNull(index) }
                     ?: fallback
@@ -104,6 +108,7 @@ internal data class PrivacyIslandOptions(
                     ?: PrivacyDotScope.PRIMARY_ISLAND,
                 mode = PrivacyIslandMode.entries.firstOrNull { it.storageValue == values.getOrNull(6) }
                     ?: PrivacyIslandMode.ATTACHED,
+                autoYield = values.getOrNull(7) == "true",
             )
         }
     }

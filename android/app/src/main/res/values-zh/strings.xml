@@ -275,6 +275,8 @@
     <string name="privacy_island_permission_name">显示权限名称</string>
     <string name="privacy_island_application_name">显示应用名称</string>
     <string name="privacy_island_display_mode">显示模式</string>
+    <string name="privacy_island_auto_yield">自动避让</string>
+    <string name="privacy_island_auto_yield_summary">有其他岛显示时，回退为附着模式，仅显示小圆点</string>
     <string name="privacy_island_mode_attached">附着模式</string>
     <string name="privacy_island_mode_attached_summary">将隐私提示附着到其他岛</string>
     <string name="privacy_island_mode_independent">独立模式</string>
