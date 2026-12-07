@@ -8,6 +8,20 @@ import ReleaseHistory from './.vitepress/components/ReleaseHistory.vue'
 
 <div class="changelog-source" hidden>
 
+# V3.3.7(2026-12-07)
+## 功能
+- 常驻岛支持固定宽度（可强制覆盖自动宽度）
+- 宠物岛单独岛支持固定宽度
+- 宽度调节支持实时预览
+- 隐私岛圆点支持位置/大小调节
+- 隐私岛新增自动避让，有其他岛时回退附着模式
+- 拓展新增特效分级，光效无效时可尝试调整
+
+## 优化 & 修复
+- 优化常驻岛自动隐藏与新岛切换逻辑
+- 更新依赖（Kotlin 2.5.0 / Miuix 0.9.5-rc05）
+
+
 # V3.3.6(2026-12-05)
 ## 功能
 - 新增三岛样式
