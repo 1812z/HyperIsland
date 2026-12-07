@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import io.github.hyperisland.utils.IslandBehaviorConfig
 import io.github.hyperisland.utils.IslandMediaBackgroundConfig
 import io.github.hyperisland.utils.KEEP_ISLAND_MASTER_KEY
-import io.github.hyperisland.utils.KeepIslandWidth
+import io.github.hyperisland.utils.IslandWidthPreferences
 import io.github.hyperisland.utils.PrivacyIslandOptions
 import io.github.hyperisland.utils.SoftGlassSceneBrightnessConfig
 import io.github.hyperisland.compose.data.channel.ChannelSettings
@@ -124,7 +124,7 @@ internal data class KeepIslandSettings(
     val autoHide: Boolean = true,
     val hideLandscape: Boolean = false,
     val fixedWidthEnabled: Boolean = false,
-    val fixedWidthDp: Int = KeepIslandWidth.DEFAULT_DP,
+    val fixedWidthDp: Int = IslandWidthPreferences.DEFAULT_DP,
     val defaultProfile: KeepIslandProfile = KeepIslandProfile(),
     val chargingFollowDefault: Boolean = true,
     val chargingProfile: KeepIslandProfile = KeepIslandProfile(),
@@ -637,9 +637,10 @@ class FlutterPrefsRepository(context: Context) {
             masterEnabled = getBoolean(KEEP_ISLAND_MASTER_KEY, true),
             autoHide = getBoolean(KEY_KEEP_ISLAND_AUTO_HIDE, true),
             hideLandscape = getBoolean(KEY_KEEP_ISLAND_HIDE_LANDSCAPE, false),
-            fixedWidthEnabled = getBoolean(KeepIslandWidth.ENABLED_KEY),
-            fixedWidthDp = getLong(KeepIslandWidth.WIDTH_KEY, KeepIslandWidth.DEFAULT_DP.toLong())
-                .coerceIn(KeepIslandWidth.MIN_DP.toLong(), KeepIslandWidth.MAX_DP.toLong()).toInt(),
+            fixedWidthEnabled = getBoolean(IslandWidthPreferences.KEEP_ENABLED_KEY),
+            fixedWidthDp = IslandWidthPreferences.clamp(
+                getLong(IslandWidthPreferences.KEEP_WIDTH_KEY, IslandWidthPreferences.DEFAULT_DP.toLong()),
+            ),
             defaultProfile = defaultProfile,
             chargingFollowDefault = getBoolean(KEY_KEEP_ISLAND_CHARGING_FOLLOW_DEFAULT, true),
             chargingProfile = keepIslandProfile(
@@ -665,8 +666,8 @@ class FlutterPrefsRepository(context: Context) {
         putBooleanIfChanged(KEEP_ISLAND_MASTER_KEY, previous.masterEnabled, value.masterEnabled)
         putBooleanIfChanged(KEY_KEEP_ISLAND_AUTO_HIDE, previous.autoHide, value.autoHide)
         putBooleanIfChanged(KEY_KEEP_ISLAND_HIDE_LANDSCAPE, previous.hideLandscape, value.hideLandscape)
-        putBooleanIfChanged(KeepIslandWidth.ENABLED_KEY, previous.fixedWidthEnabled, value.fixedWidthEnabled)
-        putLongIfChanged(KeepIslandWidth.WIDTH_KEY, previous.fixedWidthDp.toLong(), value.fixedWidthDp.toLong())
+        putBooleanIfChanged(IslandWidthPreferences.KEEP_ENABLED_KEY, previous.fixedWidthEnabled, value.fixedWidthEnabled)
+        putLongIfChanged(IslandWidthPreferences.KEEP_WIDTH_KEY, previous.fixedWidthDp.toLong(), value.fixedWidthDp.toLong())
         putBooleanIfChanged(
             KEY_KEEP_ISLAND_CHARGING_FOLLOW_DEFAULT,
             previous.chargingFollowDefault,

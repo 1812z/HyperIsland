@@ -264,6 +264,7 @@
     <string name="keep_island_hide_landscape_summary">横画面では常時アイランドを隠し、縦画面に戻り通知がない時に復元します</string>
     <string name="keep_island_fixed_width_enabled">常時アイランドの幅を上書き</string>
     <string name="keep_island_fixed_width">固定幅</string>
+    <string name="pet_display_fixed_width_enabled">独立アイランドの幅を上書き</string>
     <string name="keep_island_highlight_color_summary">常時アイランドのハイライトテキストカラーをカスタマイズ</string>
     <string name="keep_island_text_highlight">テキストのハイライト</string>
     <string name="keep_island_highlight_left">左</string>

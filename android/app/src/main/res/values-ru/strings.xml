@@ -264,6 +264,7 @@
     <string name="keep_island_hide_landscape_summary">Скрывать постоянный Остров в альбомной ориентации и восстанавливать в портретной, если нет уведомления</string>
     <string name="keep_island_fixed_width_enabled">Переопределить ширину постоянного Острова</string>
     <string name="keep_island_fixed_width">Фиксированная ширина</string>
+    <string name="pet_display_fixed_width_enabled">Переопределить ширину отдельного Острова</string>
     <string name="keep_island_highlight_color_summary">Настроить цвет текста подсветки для режима удержания Острова</string>
     <string name="keep_island_text_highlight">Подсветка текста</string>
     <string name="keep_island_highlight_left">Слева</string>

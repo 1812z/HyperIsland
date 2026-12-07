@@ -264,6 +264,7 @@
     <string name="keep_island_hide_landscape_summary">Yatay ekranda kalıcı adayı gizler, dikeye dönünce geri getirir</string>
     <string name="keep_island_fixed_width_enabled">Kalıcı ada genişliğini geçersiz kıl</string>
     <string name="keep_island_fixed_width">Sabit genişlik</string>
+    <string name="pet_display_fixed_width_enabled">Bağımsız ada genişliğini geçersiz kıl</string>
     <string name="keep_island_highlight_color_summary">Kalıcı adanın vurgu metin rengi</string>
     <string name="keep_island_text_highlight">Metin vurgusu</string>
     <string name="keep_island_highlight_left">Sol</string>

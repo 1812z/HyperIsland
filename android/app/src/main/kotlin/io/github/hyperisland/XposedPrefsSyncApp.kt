@@ -8,7 +8,7 @@ import android.util.Log
 import io.github.hyperisland.compose.data.FlutterPrefsRepository
 import io.github.hyperisland.pet.CatDenSettings
 import io.github.hyperisland.pet.PetIslandNotification
-import io.github.hyperisland.utils.KeepIslandWidth
+import io.github.hyperisland.utils.IslandWidthPreferences
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import java.io.InputStream
@@ -44,6 +44,7 @@ class XposedPrefsSyncApp : Application(), XposedServiceHelper.OnServiceListener 
     private val petNotificationKeys = setOf(
         CatDenSettings.MODEL_ID, CatDenSettings.SHOW_ON_ISLAND, CatDenSettings.DISPLAY_MODE,
         CatDenSettings.EXPANDABLE, CatDenSettings.QUIET, "pref_locale",
+        CatDenSettings.FIXED_WIDTH_ENABLED, CatDenSettings.FIXED_WIDTH,
     ).mapTo(hashSetOf()) { "flutter.$it" }
 
     override fun onCreate() {
@@ -494,8 +495,10 @@ class XposedPrefsSyncApp : Application(), XposedServiceHelper.OnServiceListener 
             "pref_keep_island_show_notification",
             "pref_keep_island_auto_hide",
             "pref_keep_island_hide_landscape",
-            KeepIslandWidth.ENABLED_KEY,
-            KeepIslandWidth.WIDTH_KEY,
+            IslandWidthPreferences.KEEP_ENABLED_KEY,
+            IslandWidthPreferences.KEEP_WIDTH_KEY,
+            CatDenSettings.FIXED_WIDTH_ENABLED,
+            CatDenSettings.FIXED_WIDTH,
             "pref_keep_island_highlight_color",
             "pref_keep_island_left_highlight",
             "pref_keep_island_right_highlight",

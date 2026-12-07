@@ -1404,6 +1404,7 @@
     <string name="pet_display_keep">Always-on island</string>
     <string name="pet_display_separate">Separate island</string>
     <string name="pet_display_separate_hint">Show your pet through its own island notification</string>
+    <string name="pet_display_fixed_width_enabled">Override Separate Island Width</string>
     <string name="pet_display_expandable">Expandable island</string>
     <string name="pet_display_expandable_hint">Expand the pet island to open the mini den and care for your pet</string>
     <string name="pet_care_pet">Pet</string>

@@ -25,6 +25,7 @@ import io.github.hyperisland.compose.theme.PREF_WALLPAPER_DARK_BRIGHTNESS
 import io.github.hyperisland.pet.CatDenSettings
 import io.github.hyperisland.utils.IslandBehaviorConfig
 import io.github.hyperisland.utils.IslandMediaBackgroundConfig
+import io.github.hyperisland.utils.IslandWidthPreferences
 import io.github.hyperisland.utils.SoftGlassSceneBrightnessConfig
 import io.github.hyperisland.xposed.hook.SystemUI.extensions.StatusBarScrollToTopHook.StatusBarScrollToTopMode
 import org.json.JSONArray
@@ -74,11 +75,13 @@ internal object ConfigBackupService {
             if (value is Boolean || value is String || value is Number) {
                 values[key] = when (key) {
                     CatDenSettings.SHOW_ON_ISLAND, CatDenSettings.QUIET, CatDenSettings.EXPANDABLE,
-                    CatDenSettings.SHOW_IN_BOTTOM_BAR,
+                    CatDenSettings.SHOW_IN_BOTTOM_BAR, CatDenSettings.FIXED_WIDTH_ENABLED,
                     PREF_GLASS_EFFECTS_ENABLED, PREF_UI_GLASS_ENABLED, PREF_CARD_GLASS_ENABLED,
                     PREF_NAVIGATION_BAR_GLASS_ENABLED, IslandMediaBackgroundConfig.KEY ->
                         value as? Boolean ?: throw InvalidConfigException()
                     CatDenSettings.DISPLAY_MODE -> CatDenSettings.displayMode(value as? String ?: throw InvalidConfigException())
+                    CatDenSettings.FIXED_WIDTH -> (value as? Number)?.toLong()
+                        ?.let { IslandWidthPreferences.clamp(it).toLong() } ?: throw InvalidConfigException()
                     PREF_UI_GLASS_TRANSPARENCY, PREF_CARD_GLASS_TRANSPARENCY,
                     PREF_NAVIGATION_BAR_GLASS_TRANSPARENCY -> (value as? Number)?.toLong()
                         ?.coerceIn(0, MAX_UI_GLASS_TRANSPARENCY) ?: throw InvalidConfigException()

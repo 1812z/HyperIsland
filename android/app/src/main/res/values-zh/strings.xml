@@ -1410,6 +1410,7 @@
     <string name="pet_display_keep">常驻岛</string>
     <string name="pet_display_separate">单独岛</string>
     <string name="pet_display_separate_hint">通过独立通知显示宠物</string>
+    <string name="pet_display_fixed_width_enabled">强制覆盖单独岛宽度</string>
     <string name="pet_display_expandable">岛可展开</string>
     <string name="pet_display_expandable_hint">展开宠物岛即可打开迷你小窝，快速照顾宠物</string>
     <string name="pet_care_pet">摸摸</string>

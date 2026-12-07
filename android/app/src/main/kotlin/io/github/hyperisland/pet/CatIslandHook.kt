@@ -161,9 +161,7 @@ internal object CatIslandHook : BaseHook() {
             val notificationKey = key.invoke(data) as? String
             if (!separate) return notificationKey?.let(KeepIslandHook::isKeepIslandKey) == true
             if (notificationKey != null && '|' in notificationKey) {
-                val parts = notificationKey.split('|', limit = 4)
-                return parts.getOrNull(1) == "com.android.systemui" &&
-                    parts.getOrNull(2)?.toIntOrNull() == PET_ISLAND_NOTIFICATION_ID
+                return isSeparatePetIslandKey(notificationKey)
             }
             val sbn = (extras?.invoke(data) as? Bundle)
                 ?.getParcelable("miui.sbn", StatusBarNotification::class.java)

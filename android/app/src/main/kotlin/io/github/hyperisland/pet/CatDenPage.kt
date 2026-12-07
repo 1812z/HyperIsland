@@ -38,6 +38,8 @@ import io.github.hyperisland.compose.component.AppActionTextButton
 import io.github.hyperisland.compose.component.AppCard
 import io.github.hyperisland.compose.component.AppTextField
 import io.github.hyperisland.compose.component.DetailPage
+import io.github.hyperisland.compose.component.FixedIslandWidthPreference
+import io.github.hyperisland.compose.component.IslandSettingsVisibility
 import io.github.hyperisland.compose.component.PageTopBarIconButton
 import io.github.hyperisland.compose.component.PageTabRow
 import io.github.hyperisland.compose.component.PreferenceDropdown
@@ -47,8 +49,10 @@ import io.github.hyperisland.compose.component.imageVector
 import io.github.hyperisland.compose.component.uiGlassBackdrop
 import io.github.hyperisland.compose.data.FlutterPrefsRepository
 import io.github.hyperisland.compose.data.rememberBooleanPreference
+import io.github.hyperisland.compose.data.rememberLongPreference
 import io.github.hyperisland.compose.data.rememberStringPreference
 import io.github.hyperisland.compose.theme.uiGlassPopupVisuals
+import io.github.hyperisland.utils.IslandWidthPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -582,6 +586,26 @@ internal fun CatDenPage(
                             ) {
                                 expandable.value = it
                                 prefs.putBoolean(CatDenSettings.EXPANDABLE, it)
+                            }
+                        }
+                        val separateEnabled = separate && show.value
+                        val fixedWidthEnabled by rememberBooleanPreference(prefs, CatDenSettings.FIXED_WIDTH_ENABLED, false)
+                        val fixedWidth by rememberLongPreference(
+                            prefs, CatDenSettings.FIXED_WIDTH, IslandWidthPreferences.DEFAULT_DP.toLong(),
+                        )
+                        IslandSettingsVisibility(visible = separateEnabled) {
+                            Column {
+                                FixedIslandWidthPreference(
+                                    title = R.string.pet_display_fixed_width_enabled,
+                                    checked = fixedWidthEnabled,
+                                    widthDp = IslandWidthPreferences.clamp(fixedWidth),
+                                    onCheckedChange = {
+                                        if (separateEnabled) prefs.putBoolean(CatDenSettings.FIXED_WIDTH_ENABLED, it)
+                                    },
+                                    onWidthChange = {
+                                        if (separateEnabled) prefs.putLong(CatDenSettings.FIXED_WIDTH, it.toLong())
+                                    },
+                                )
                             }
                         }
                         PreferenceSwitch(

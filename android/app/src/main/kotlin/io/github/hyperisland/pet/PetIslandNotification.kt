@@ -27,6 +27,12 @@ import kotlinx.coroutines.withContext
 
 internal const val PET_ISLAND_NOTIFICATION_ID = 0x50455444
 
+internal fun isSeparatePetIslandKey(key: String): Boolean {
+    val parts = key.split('|', limit = 4)
+    return parts.getOrNull(1) == "com.android.systemui" &&
+        parts.getOrNull(2)?.toIntOrNull() == PET_ISLAND_NOTIFICATION_ID
+}
+
 /** Keeps all care and notification updates serialized in the module app's process. */
 internal object PetIslandNotification {
     private const val EXTRA_MODEL = "pet_model"
