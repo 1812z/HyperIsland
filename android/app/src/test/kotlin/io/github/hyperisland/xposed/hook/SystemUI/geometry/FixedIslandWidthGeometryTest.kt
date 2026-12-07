@@ -19,31 +19,42 @@ class FixedIslandWidthGeometryTest {
     }
 
     @Test
-    fun dualIslandKeepsTheSmallIslandAnchorInBothLayoutDirections() {
+    fun dualIslandDistributesExtraWidthInBothLayoutDirections() {
         val ltr = IslandHorizontalLayout(180, 75, 45, 95)
         val rtl = ltr.copy(x = 125)
 
         assertEquals(
-            IslandHorizontalLayout(220, 115, 45, 55),
-            FixedIslandWidthGeometry.besideSmallIsland(220, 400, 60, false, ltr),
+            IslandHorizontalLayout(300, 135, 105, 35),
+            FixedIslandWidthGeometry.besideSmallIsland(300, 400, 60, 48, false, ltr),
         )
         assertEquals(
-            IslandHorizontalLayout(220, 115, 45, 125),
-            FixedIslandWidthGeometry.besideSmallIsland(220, 400, 60, true, rtl),
+            IslandHorizontalLayout(300, 135, 105, 65),
+            FixedIslandWidthGeometry.besideSmallIsland(300, 400, 60, 48, true, rtl),
         )
         assertEquals(
-            IslandHorizontalLayout(105, 0, 45, 170),
-            FixedIslandWidthGeometry.besideSmallIsland(80, 400, 60, false, ltr),
+            IslandHorizontalLayout(120, 45, 15, 125),
+            FixedIslandWidthGeometry.besideSmallIsland(120, 400, 60, 48, false, ltr),
+        )
+    }
+
+    @Test
+    fun oversizedDualIslandLeavesRoomForTheSmallIslandAndGap() {
+        val ltr = IslandHorizontalLayout(180, 75, 45, 95)
+        val rtl = ltr.copy(x = 125)
+
+        assertEquals(
+            IslandHorizontalLayout(352, 170, 122, 0),
+            FixedIslandWidthGeometry.besideSmallIsland(400, 400, 60, 48, false, ltr),
         )
         assertEquals(
-            IslandHorizontalLayout(275, 170, 45, 125),
-            FixedIslandWidthGeometry.besideSmallIsland(300, 400, 60, true, rtl),
+            IslandHorizontalLayout(352, 170, 122, 48),
+            FixedIslandWidthGeometry.besideSmallIsland(400, 400, 60, 48, true, rtl),
         )
     }
 
     @Test
     fun missingDualLayoutStaysAbsent() {
         val absent = IslandHorizontalLayout(0, 0, 0, 0)
-        assertEquals(absent, FixedIslandWidthGeometry.besideSmallIsland(220, 400, 60, false, absent))
+        assertEquals(absent, FixedIslandWidthGeometry.besideSmallIsland(220, 400, 60, 48, false, absent))
     }
 }

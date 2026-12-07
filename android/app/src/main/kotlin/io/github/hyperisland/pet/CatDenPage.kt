@@ -53,6 +53,7 @@ import io.github.hyperisland.compose.data.rememberLongPreference
 import io.github.hyperisland.compose.data.rememberStringPreference
 import io.github.hyperisland.compose.theme.uiGlassPopupVisuals
 import io.github.hyperisland.utils.IslandWidthPreferences
+import io.github.hyperisland.utils.IslandWidthTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -597,6 +598,7 @@ internal fun CatDenPage(
                             Column {
                                 FixedIslandWidthPreference(
                                     title = R.string.pet_display_fixed_width_enabled,
+                                    target = IslandWidthTarget.PET,
                                     checked = fixedWidthEnabled,
                                     widthDp = IslandWidthPreferences.clamp(fixedWidth),
                                     onCheckedChange = {

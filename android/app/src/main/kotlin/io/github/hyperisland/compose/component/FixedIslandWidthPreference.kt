@@ -11,14 +11,23 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import io.github.hyperisland.R
 import io.github.hyperisland.utils.IslandWidthPreferences
+import io.github.hyperisland.utils.IslandWidthPreview
+import io.github.hyperisland.utils.IslandWidthTarget
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlin.math.roundToInt
 
 @Composable
@@ -47,6 +56,7 @@ internal fun IslandSettingsVisibility(visible: Boolean, content: @Composable () 
 @Composable
 internal fun FixedIslandWidthPreference(
     @StringRes title: Int,
+    target: IslandWidthTarget,
     checked: Boolean,
     widthDp: Int,
     enabled: Boolean = true,
@@ -63,7 +73,25 @@ internal fun FixedIslandWidthPreference(
     )
     val showSlider = enabled && checked
     IslandSettingsVisibility(visible = showSlider) {
-        var draftWidth by remember(widthDp) { mutableIntStateOf(widthDp) }
+        val context = LocalContext.current
+        var draftWidth by remember(widthDp, showSlider) { mutableIntStateOf(widthDp) }
+        var pendingPreview by remember(widthDp, showSlider) { mutableIntStateOf(IslandWidthPreview.CLEAR) }
+        var previewSent by remember(widthDp, showSlider) { mutableStateOf(false) }
+        if (showSlider) {
+            DisposableEffect(context, target, widthDp) {
+                onDispose {
+                    if (previewSent) IslandWidthPreview.send(context, target, IslandWidthPreview.CLEAR)
+                }
+            }
+            LaunchedEffect(context, target, widthDp) {
+                snapshotFlow { pendingPreview }.conflate().collect { width ->
+                    if (width == IslandWidthPreview.CLEAR || width != pendingPreview) return@collect
+                    IslandWidthPreview.send(context, target, width)
+                    previewSent = true
+                    delay(IslandWidthPreview.UPDATE_INTERVAL_MS)
+                }
+            }
+        }
         PreferenceSlider(
             title = stringResource(R.string.keep_island_fixed_width),
             icon = null,
@@ -71,9 +99,22 @@ internal fun FixedIslandWidthPreference(
             valueText = stringResource(R.string.dp_value, draftWidth),
             valueRange = IslandWidthPreferences.MIN_DP.toFloat()..IslandWidthPreferences.MAX_DP.toFloat(),
             steps = IslandWidthPreferences.MAX_DP - IslandWidthPreferences.MIN_DP - 1,
-            onValueChange = { draftWidth = it.roundToInt() },
+            onValueChange = {
+                draftWidth = it.roundToInt()
+                if (showSlider) pendingPreview = draftWidth
+            },
             onValueChangeFinished = {
-                if (showSlider) onWidthChange(draftWidth)
+                if (showSlider) {
+                    pendingPreview = IslandWidthPreview.CLEAR
+                    if (draftWidth != widthDp) {
+                        onWidthChange(draftWidth)
+                        // Keep the final width visible even if the remote preference arrives later.
+                        IslandWidthPreview.send(context, target, draftWidth)
+                    } else if (previewSent) {
+                        IslandWidthPreview.send(context, target, IslandWidthPreview.CLEAR)
+                    }
+                    previewSent = false
+                }
             },
         )
     }

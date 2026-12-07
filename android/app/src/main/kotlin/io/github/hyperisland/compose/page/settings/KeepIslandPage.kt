@@ -74,6 +74,7 @@ import io.github.hyperisland.compose.data.KeepIslandProfile
 import io.github.hyperisland.compose.data.KeepIslandScene
 import io.github.hyperisland.compose.data.KeepIslandSettings
 import io.github.hyperisland.compose.service.KeepIslandService
+import io.github.hyperisland.utils.IslandWidthTarget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -110,12 +111,12 @@ internal fun KeepIslandPage(
     var showColor by remember { mutableStateOf(false) }
     var selectedScene by remember { mutableStateOf(KeepIslandScene.Default) }
 
-    fun update(next: KeepIslandSettings) {
+    fun update(next: KeepIslandSettings, refreshNotification: Boolean = true) {
         val previous = settings
         if (previous == next) return
         settings = next
         prefs.setKeepIslandSettings(previous, next)
-        KeepIslandService.refresh(context)
+        if (refreshNotification) KeepIslandService.refresh(context)
     }
 
     fun updateProfile(transform: (KeepIslandProfile) -> KeepIslandProfile) {
@@ -244,11 +245,12 @@ internal fun KeepIslandPage(
                 }
                 FixedIslandWidthPreference(
                     title = R.string.keep_island_fixed_width_enabled,
+                    target = IslandWidthTarget.KEEP,
                     checked = settings.fixedWidthEnabled,
                     widthDp = settings.fixedWidthDp,
                     enabled = settings.masterEnabled,
                     onCheckedChange = { update(settings.copy(fixedWidthEnabled = it)) },
-                    onWidthChange = { update(settings.copy(fixedWidthDp = it)) },
+                    onWidthChange = { update(settings.copy(fixedWidthDp = it), refreshNotification = false) },
                 )
             }
         }
@@ -275,7 +277,7 @@ internal fun KeepIslandPage(
                     scene = scene,
                     settings = settings,
                     prefs = prefs,
-                    update = ::update,
+                    update = { update(it) },
                     onEditLeft = { activeEditor = KeepIslandEditor.Left },
                     onEditRight = { activeEditor = KeepIslandEditor.Right },
                     onEditNotificationTitle = { activeEditor = KeepIslandEditor.NotificationTitle },

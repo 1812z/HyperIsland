@@ -20,19 +20,31 @@ internal object FixedIslandWidthGeometry {
         requested: Int,
         screenWidth: Int,
         cutoutWidth: Int,
+        smallIslandSpace: Int,
         rtl: Boolean,
         native: IslandHorizontalLayout,
     ): IslandHorizontalLayout {
-        if (native.width <= 0 || cutoutWidth < 0 || native.trailing < 0) return native
+        if (native.width <= 0 || cutoutWidth !in 0..screenWidth) return native
 
-        // SystemUI places the small island at the trailing edge of the big island.
-        // Keep that edge and its distance from the camera fixed while resizing the leading side.
-        val edge = if (rtl) native.x else native.x + native.width
-        val maximum = if (rtl) screenWidth - edge else edge
-        val minimum = cutoutWidth + native.trailing
-        if (edge !in 0..screenWidth || maximum < minimum) return native
-        val width = requested.coerceIn(minimum, maximum)
-        val x = if (rtl) edge else edge - width
-        return IslandHorizontalLayout(width, width - minimum, native.trailing, x)
+        // Align to the same camera edge as the phone helper, including odd pixel widths.
+        val halfScreen = screenWidth / 2
+        val halfCutout = cutoutWidth / 2
+        val cutoutStart = if (rtl) halfScreen + halfCutout - cutoutWidth else halfScreen - halfCutout
+        val cutoutEnd = cutoutStart + cutoutWidth
+        val leadingLimit = if (rtl) screenWidth - cutoutEnd else cutoutStart
+        val trailingSpace = if (rtl) cutoutStart else screenWidth - cutoutEnd
+        val trailingLimit = trailingSpace - smallIslandSpace.coerceAtLeast(0)
+        if (leadingLimit < 0 || trailingLimit < 0) return native
+
+        val width = requested.coerceIn(cutoutWidth, cutoutWidth + leadingLimit + trailingLimit)
+        val available = width - cutoutWidth
+        // Preserve the native left/right bias where space permits, distributing the resize to both sides.
+        val leading = ((available + native.leading - native.trailing) / 2).coerceIn(
+            (available - trailingLimit).coerceAtLeast(0),
+            minOf(available, leadingLimit),
+        )
+        val trailing = available - leading
+        val x = cutoutStart - if (rtl) trailing else leading
+        return IslandHorizontalLayout(width, leading, trailing, x)
     }
 }
