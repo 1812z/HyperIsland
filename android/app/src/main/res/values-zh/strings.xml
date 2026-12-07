@@ -1483,6 +1483,8 @@
     <string name="pet_motion_direction">方向张望</string>
     <string name="pet_model_import_folder">从文件夹导入</string>
     <string name="pet_model_invalid_folder">导入失败，请选择包含 pet.json 和精灵图的宠物文件夹</string>
+    <string name="ext_system_ui_effect_level">特效分级</string>
+    <string name="ext_system_ui_effect_level_summary">如果光效无效可尝试调整</string>
     <string name="ext_status_bar_scroll_to_top">状态栏点击回到顶部行为</string>
     <string name="ext_status_bar_scroll_double_tap">双击</string>
     <string name="ext_status_bar_scroll_disabled">禁用</string>

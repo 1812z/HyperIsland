@@ -1219,6 +1219,8 @@
     <string name="debug_burn_in_direction_down">下</string>
     <string name="material_media_section">メディアカード</string>
     <string name="material_media_background_override">メディアカードの背景を上書き</string>
+    <string name="ext_system_ui_effect_level">エフェクトレベル</string>
+    <string name="ext_system_ui_effect_level_summary">発光エフェクトが動作しない場合は、レベルを変更してみてください。</string>
     <string name="ext_status_bar_scroll_to_top">ステータスバーから先頭に戻る操作</string>
     <string name="ext_status_bar_scroll_double_tap">ダブルタップ</string>
     <string name="ext_status_bar_scroll_disabled">無効</string>

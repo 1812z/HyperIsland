@@ -25,7 +25,9 @@ import io.github.hyperisland.compose.component.SectionTitle
 import io.github.hyperisland.compose.component.SettingsAction
 import io.github.hyperisland.compose.data.FlutterPrefsRepository
 import io.github.hyperisland.compose.data.rememberBooleanPreference
+import io.github.hyperisland.compose.data.rememberLongPreference
 import io.github.hyperisland.compose.data.rememberStringPreference
+import io.github.hyperisland.data.SystemUiEffectLevel
 import io.github.hyperisland.xposed.hook.SystemUI.extensions.StatusBarScrollToTopHook.StatusBarScrollToTopMode
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SnackbarHost
@@ -75,6 +77,11 @@ internal fun SystemUiHookPage(
         StatusBarScrollToTopMode.KEY,
         StatusBarScrollToTopMode.SYSTEM.storedValue,
     )
+    val effectLevel = rememberLongPreference(
+        prefs,
+        SystemUiEffectLevel.KEY,
+        SystemUiEffectLevel.SYSTEM.toLong(),
+    )
 
     val applySmoothIsland: (Boolean) -> Unit = { value ->
         if (actions.request(value, listOf(PKG_SYSTEM_UI), scopeFailed)) {
@@ -93,6 +100,22 @@ internal fun SystemUiHookPage(
         item {
             SectionTitle(stringResource(R.string.config))
             AppCard(modifier = Modifier.fillMaxWidth()) {
+                PreferenceDropdown(
+                    title = stringResource(R.string.ext_system_ui_effect_level),
+                    summary = stringResource(R.string.ext_system_ui_effect_level_summary),
+                    icon = null,
+                    items = listOf(stringResource(R.string.follow_system)) +
+                        SystemUiEffectLevel.levels.map { it.toString() },
+                    selectedIndex = SystemUiEffectLevel.fromStoredValue(effectLevel.value),
+                ) { index ->
+                    if (index != SystemUiEffectLevel.fromStoredValue(effectLevel.value) &&
+                        actions.request(index != SystemUiEffectLevel.SYSTEM, listOf(PKG_SYSTEM_UI), scopeFailed)
+                    ) {
+                        effectLevel.value = index.toLong()
+                        prefs.putLong(SystemUiEffectLevel.KEY, index.toLong())
+                        actions.show(restartRequired)
+                    }
+                }
                 PreferenceSwitch(
                     title = stringResource(R.string.smooth_island),
                     summary = stringResource(R.string.smooth_island_summary),

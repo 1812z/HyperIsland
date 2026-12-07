@@ -48,6 +48,7 @@ import io.github.hyperisland.xposed.hook.SystemUI.extensions.WifiTileDisconnectH
 import io.github.hyperisland.xposed.hook.SystemUI.extensions.StatusBarScrollToTopHook.StatusBarScrollToTopMode
 import io.github.hyperisland.xposed.hook.SystemUI.extensions.PrivacyDotDisableHook
 import io.github.hyperisland.xposed.hook.SystemUI.extensions.StatusBarScrollToTopHook
+import io.github.hyperisland.xposed.hook.SystemUI.extensions.SystemUiEffectLevelHook
 import io.github.hyperisland.xposed.hook.SystemUI.extensions.BluetoothUnlockToastHook
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.IslandBackgroundHook
 import io.github.hyperisland.xposed.hook.SystemUI.geometry.IslandDimenHook
@@ -92,6 +93,7 @@ class HyperIslandModule : XposedModule() {
         when (param.packageName) {
             "com.android.systemui" -> {
                 IslandPerformanceMonitor.init(this, param)
+                SystemUiEffectLevelHook.init(this, param)
                 HookUtils.initializeLoaderDiagnostics(this, param.defaultClassLoader)
                 if (ConfigManager.getBoolean("pref_face_unlock_island", false)) {
                     FaceUnlockStateHook.init(this, param)

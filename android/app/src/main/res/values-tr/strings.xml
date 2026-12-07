@@ -1219,6 +1219,8 @@
     <string name="debug_burn_in_direction_down">aşağı</string>
     <string name="material_media_section">Medya kartı</string>
     <string name="material_media_background_override">Medya kartının arka planını değiştir</string>
+    <string name="ext_system_ui_effect_level">Efekt seviyesi</string>
+    <string name="ext_system_ui_effect_level_summary">Parlama efekti çalışmıyorsa seviyeyi değiştirmeyi deneyin.</string>
     <string name="ext_status_bar_scroll_to_top">Durum çubuğundan en üste kaydırma davranışı</string>
     <string name="ext_status_bar_scroll_double_tap">Çift dokunma</string>
     <string name="ext_status_bar_scroll_disabled">Devre dışı</string>

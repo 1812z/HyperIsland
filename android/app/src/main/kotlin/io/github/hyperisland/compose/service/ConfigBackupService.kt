@@ -23,6 +23,7 @@ import io.github.hyperisland.compose.theme.PREF_WALLPAPER_BLUR_RADIUS
 import io.github.hyperisland.compose.theme.PREF_WALLPAPER_BRIGHTNESS
 import io.github.hyperisland.compose.theme.PREF_WALLPAPER_DARK_BRIGHTNESS
 import io.github.hyperisland.pet.CatDenSettings
+import io.github.hyperisland.data.SystemUiEffectLevel
 import io.github.hyperisland.utils.IslandBehaviorConfig
 import io.github.hyperisland.utils.IslandMediaBackgroundConfig
 import io.github.hyperisland.utils.IslandWidthPreferences
@@ -102,6 +103,9 @@ internal object ConfigBackupService {
                     StatusBarScrollToTopMode.KEY -> StatusBarScrollToTopMode.fromStoredValue(
                         value as? String ?: throw InvalidConfigException(),
                     ).storedValue
+                    SystemUiEffectLevel.KEY -> SystemUiEffectLevel.fromStoredValue(
+                        (value as? Number)?.toLong() ?: throw InvalidConfigException(),
+                    ).toLong()
                     IslandBehaviorConfig.STYLE_KEY -> IslandBehaviorConfig.style(
                         value as? String ?: throw InvalidConfigException(),
                     )

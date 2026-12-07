@@ -62,6 +62,7 @@ internal object RemotePrefsRouting {
         "pref_big_island_max_width",
         "pref_big_island_min_width",
         "pref_smooth_island",
+        SystemUiEffectLevel.KEY,
         "pref_smooth_island_smoothing",
         "pref_island_outline_mode",
         "pref_focus_outline_mode",

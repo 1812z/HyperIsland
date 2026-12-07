@@ -1219,6 +1219,8 @@
     <string name="debug_burn_in_direction_down">вниз</string>
     <string name="material_media_section">Карточка медиа</string>
     <string name="material_media_background_override">Переопределять фон карточки медиа</string>
+    <string name="ext_system_ui_effect_level">Уровень эффектов</string>
+    <string name="ext_system_ui_effect_level_summary">Если свечение не работает, попробуйте изменить уровень.</string>
     <string name="ext_status_bar_scroll_to_top">Прокрутка вверх через строку состояния</string>
     <string name="ext_status_bar_scroll_double_tap">Двойное нажатие</string>
     <string name="ext_status_bar_scroll_disabled">Отключено</string>
