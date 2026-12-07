@@ -1,8 +1,7 @@
 package io.github.hyperisland.xposed
 
 import android.content.SharedPreferences
-import io.github.hyperisland.pet.CatDenSettings
-import io.github.hyperisland.utils.IslandWidthPreferences
+import io.github.hyperisland.data.RemotePrefsRouting
 import io.github.libxposed.api.XposedModule
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -14,10 +13,6 @@ import java.util.concurrent.ConcurrentHashMap
 object ConfigManager {
 
     private const val TAG = "HyperIsland[ConfigManager]"
-    private const val FLUTTER_KEY_PREFIX = "flutter."
-    private const val PREFS_CORE = "HyperIslandXposedCore"
-    private const val PREFS_SHARD_PREFIX = "HyperIslandXposedShard"
-    private const val SHARD_COUNT = 32
     /** Flutter shared_preferences 存储 double 时使用的 Base64 前缀（不需要解码，直接截取）。 */
     private const val DOUBLE_PREFIX_ENCODED = "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBEb3VibGUu"
 
@@ -25,7 +20,7 @@ object ConfigManager {
     @Volatile private var initialized = false
     @Volatile private var module: XposedModule? = null
 
-    private val shardPrefs = arrayOfNulls<SharedPreferences>(SHARD_COUNT)
+    private val shardPrefs = arrayOfNulls<SharedPreferences>(RemotePrefsRouting.SHARD_COUNT)
     private val appConfigCache = ConcurrentHashMap<String, CachedAppConfig>()
 
     @Volatile private var appPackagesCache = AppPackagesCache("", emptyList())
@@ -47,12 +42,12 @@ object ConfigManager {
     fun init(module: XposedModule) {
         if (initialized) return
         try {
-            val p = module.getRemotePreferences(PREFS_CORE)
+            val p = module.getRemotePreferences(RemotePrefsRouting.CORE_NAME)
             p.registerOnSharedPreferenceChangeListener(prefsListener)
             corePrefs = p
             this.module = module
             initialized = true
-            module.log { "$TAG: remote prefs '$PREFS_CORE' loaded" }
+            module.log { "$TAG: remote prefs '${RemotePrefsRouting.CORE_NAME}' loaded" }
             notifyListeners()
         } catch (e: UnsupportedOperationException) {
             module.logWarn("$TAG: init failed: embedded framework, remote prefs unavailable")
@@ -178,7 +173,7 @@ object ConfigManager {
 
     // ── 内部实现 ────────────────────────────────────────────────────────────────
 
-    private fun fk(key: String) = "$FLUTTER_KEY_PREFIX$key"
+    private fun fk(key: String) = "${RemotePrefsRouting.KEY_PREFIX}$key"
 
     private fun appConfigValue(key: String): Any? {
         parseAppField(key, TOAST_FIELDS)?.let { field ->
@@ -268,7 +263,7 @@ object ConfigManager {
             appPackagesCache = AppPackagesCache("", emptyList())
             return
         }
-        val rawKey = key.removePrefix(FLUTTER_KEY_PREFIX)
+        val rawKey = key.removePrefix(RemotePrefsRouting.KEY_PREFIX)
         if (rawKey.startsWith("pref_app_config_")) {
             appConfigCache.remove(rawKey.removePrefix("pref_app_config_"))
         }
@@ -278,32 +273,22 @@ object ConfigManager {
     }
 
     private fun prefsForKey(key: String): SharedPreferences? {
-        if (isCoreKey(key)) return corePrefs
-        val index = shardForKey(fk(key))
+        val index = RemotePrefsRouting.shardIndexForKey(key) ?: return corePrefs
         shardPrefs[index]?.let { return it }
         val m = module ?: return null
         return synchronized(this) {
             shardPrefs[index] ?: try {
-                m.getRemotePreferences("$PREFS_SHARD_PREFIX$index").also { prefs ->
+                val name = RemotePrefsRouting.shardName(index)
+                m.getRemotePreferences(name).also { prefs ->
                     prefs.registerOnSharedPreferenceChangeListener(prefsListener)
                     shardPrefs[index] = prefs
-                    m.log { "$TAG: remote prefs '$PREFS_SHARD_PREFIX$index' loaded" }
+                    m.log { "$TAG: remote prefs '$name' loaded" }
                 }
             } catch (e: Throwable) {
                 m.logError("$TAG: shard $index load failed: ${e.message}")
                 null
             }
         }
-    }
-
-    private fun isCoreKey(key: String): Boolean {
-        return key in CORE_PREF_KEYS || key.startsWith("pref_scene_surface_") ||
-            key.startsWith("pref_expand_animation_") || key.startsWith("pref_expand_collapse_") ||
-            key == "pref_expand_top_gap" || key == "pref_expand_content_top_gap"
-    }
-
-    private fun shardForKey(key: String): Int {
-        return (key.hashCode() and Int.MAX_VALUE) % SHARD_COUNT
     }
 
     private fun notifyListeners(key: String? = null) {
@@ -386,180 +371,5 @@ object ConfigManager {
         "pref_channel_filter_whitelist_keywords_" to "whitelist_keywords",
         "pref_channel_filter_blacklist_keywords_" to "blacklist_keywords",
         "pref_channel_island_enabled_" to "island_enabled"
-    )
-
-    private val CORE_PREF_KEYS = setOf(
-        "pref_show_welcome",
-        "pref_resume_notification",
-        "pref_download_show_task_icon",
-        "pref_screen_recorder_island",
-        "pref_screen_recorder_immediate_start",
-        "pref_screen_recorder_icon_style",
-        "pref_settings_home_entry",
-        "pref_settings_home_entry_position",
-        "pref_settings_home_entry_same_group",
-        "pref_settings_home_entry_icon_style",
-        "pref_bluetooth_island",
-        "pref_bluetooth_island_show_device_name",
-        "pref_bluetooth_island_display_duration_seconds",
-        "pref_bluetooth_island_outer_glow",
-        "pref_bluetooth_island_outer_glow_color",
-        "pref_bluetooth_island_whitelist_enabled",
-        "pref_bluetooth_island_whitelist_addresses",
-        "pref_wifi_tile_disconnect_only",
-        "pref_heart_rate_island",
-        "pref_heart_rate_island_read_mode",
-        "pref_heart_rate_island_device_address",
-        "pref_heart_rate_island_device_name",
-        "pref_heart_rate_island_show_unit",
-        "pref_round_icon",
-        "pref_round_icon_radius",
-        "pref_island_icon_size",
-        "pref_island_icon_padding",
-        "pref_marquee_feature",
-        "pref_marquee_speed",
-        "pref_big_island_max_width",
-        "pref_big_island_min_width",
-        "pref_smooth_island",
-        "pref_smooth_island_smoothing",
-        "pref_island_outline_mode",
-        "pref_focus_outline_mode",
-        "pref_small_island_glow",
-        "pref_outer_glow_range",
-        "pref_outer_glow_single_color",
-        "pref_outer_glow_base_color",
-        "pref_unlock_all_focus",
-        "pref_unlock_focus_auth",
-        "pref_charge_island",
-        "pref_charge_island_blocked",
-        "pref_charge_island_left_mode",
-        "pref_charge_island_right_mode",
-        "pref_charge_island_duration_mode",
-        "pref_charge_island_duration_seconds",
-        "pref_charge_island_outer_glow",
-        "pref_face_unlock_island",
-        "pref_face_unlock_island_first_float",
-        "pref_face_unlock_island_animation_style",
-        "pref_face_unlock_island_keep_until_keyguard_hidden",
-        "pref_music_island_spectrum",
-        "pref_music_island_spectrum_color_mode",
-        "pref_music_island_spectrum_gradient_start",
-        "pref_music_island_spectrum_gradient_end",
-        "pref_music_island_spectrum_bar_count",
-        "pref_home_assistant",
-        "pref_home_assistant_url",
-        "pref_home_assistant_token",
-        "pref_home_assistant_subscriptions",
-        "pref_home_assistant_screen_off_power_save",
-        "pref_home_assistant_display_seconds",
-        "pref_hide_lockscreen_face_unlock_icon",
-        "pref_lockscreen_negative_page_mode",
-        "pref_lockscreen_negative_page_enabled",
-        "pref_lockscreen_negative_page_dim_enabled",
-        "pref_lockscreen_negative_page_dim_amount",
-        "pref_lockscreen_negative_page_title",
-        "pref_default_first_float",
-        "pref_default_enable_float",
-        "pref_default_show_island_icon",
-        "pref_default_marquee",
-        "pref_default_marquee_auto_hide",
-        "pref_default_focus_notif",
-        "pref_default_suppress_heads_up",
-        "pref_default_aod_text",
-        "pref_default_dynamic_highlight_color",
-        "pref_default_outer_glow",
-        "pref_default_island_outer_glow",
-        "pref_default_force_outer_glow",
-        "pref_default_force_island_outer_glow",
-        "pref_default_out_effect_color",
-        "pref_default_island_outer_glow_color",
-        "pref_default_restore_lockscreen",
-        "pref_default_status_bar_icon",
-        "pref_default_timeout",
-        "pref_fullscreen_behavior",
-        "pref_landscape_behavior",
-        "pref_scene_dnd",
-        "pref_scene_fullscreen",
-        "pref_scene_landscape",
-        "pref_expanded_collapse_action",
-        "pref_big_island_collapse_action",
-        "pref_island_swipe_ignore_ongoing",
-        "pref_ai_enabled",
-        "pref_ai_prompt_in_user",
-        "pref_ai_custom_fields",
-        "pref_ai_timeout",
-        "pref_ai_temperature",
-        "pref_ai_max_tokens",
-        "pref_ai_trigger_char_count",
-        "pref_island_height",
-        "pref_island_text_area_height",
-        "pref_island_top_offset",
-        "pref_island_text_color_mode",
-        "pref_focus_notification_text_color_mode",
-        "pref_media_notification_text_color_mode",
-        "pref_island_blur_small_enabled",
-        "pref_island_blur_small_radius",
-        "pref_island_blur_small_color",
-        "pref_island_blur_big_enabled",
-        "pref_island_blur_big_radius",
-        "pref_island_blur_big_color",
-        "pref_island_blur_expand_enabled",
-        "pref_island_blur_expand_radius",
-        "pref_island_blur_expand_color",
-        "pref_island_glass_enabled",
-        "pref_island_glass_small_enabled",
-        "pref_island_glass_big_enabled",
-        "pref_island_glass_expand_enabled",
-        "pref_island_glass_edge_width",
-        "pref_island_glass_refraction",
-        "pref_island_glass_highlight",
-        "pref_island_glass_shadow",
-        "pref_island_glass_light_direction",
-        "pref_island_glass_dispersion",
-        "pref_island_glass_gyroscope",
-        "pref_island_glass_hdr_highlight",
-        "pref_island_glass_true_refraction",
-        "pref_island_refraction_small_enabled",
-        "pref_island_refraction_big_enabled",
-        "pref_island_refraction_expand_enabled",
-        "pref_island_glass_capture_fps",
-        "pref_island_glass_capture_quality",
-        "pref_keep_island",
-        "pref_keep_island_show_notification",
-        "pref_keep_island_auto_hide",
-        "pref_keep_island_hide_landscape",
-        IslandWidthPreferences.KEEP_ENABLED_KEY,
-        IslandWidthPreferences.KEEP_WIDTH_KEY,
-        CatDenSettings.FIXED_WIDTH_ENABLED,
-        CatDenSettings.FIXED_WIDTH,
-        "pref_keep_island_highlight_color",
-        "pref_keep_island_left_highlight",
-        "pref_keep_island_right_highlight",
-        "pref_keep_island_left_content",
-        "pref_keep_island_right_content",
-        "pref_keep_island_carousel_interval_seconds",
-        "pref_keep_island_focus_notification",
-        "pref_keep_island_focus_content_type",
-        "pref_keep_island_expand_text_color_mode",
-        "pref_keep_island_notification_title",
-        "pref_keep_island_notification_content",
-        "pref_keep_island_show_island_icon",
-        "pref_keep_island_custom_icon_path",
-        "pref_temp_hide_screen_pinning",
-        "pref_temp_hide_bouncer_showing",
-        "pref_temp_hide_fullscreen",
-        "pref_temp_hide_fullscreen_landscape_disable",
-        "pref_temp_hide_screen_locked",
-        "pref_temp_hide_allow_lockscreen_auto_expand",
-        "pref_temp_hide_notification_center",
-        "pref_temp_hide_foreground_app",
-        "pref_screenshot_temp_hide",
-        "pref_screenshot_lead_ms",
-        "pref_ui_glass_enabled",
-        "pref_ui_glass_transparency",
-        "pref_ui_glass_blur_radius",
-        "pref_debug_log",
-        "pref_debug_mode",
-        "pref_debug_disabled_hooks"
     )
 }

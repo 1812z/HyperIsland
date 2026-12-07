@@ -119,6 +119,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlin.math.ceil
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -334,28 +335,42 @@ private enum class PresetSheetView { Detail, Content, Editor }
 
 /**
  * 云端列表的进程级状态：跨越页面返回 / 再次进入保持，避免每次进入都重新拉取。
- * 首次进入自动拉取一次；之后只有下拉刷新才强制重新拉取。
+ * 首次成功后复用列表，手动下拉才强制重新拉取。
  */
-private object PresetCloudState {
+internal class PresetCloudState(private val loadPresets: suspend () -> List<ConfigPreset>) {
     var presets by mutableStateOf<List<ConfigPreset>>(emptyList())
+        private set
     var loaded by mutableStateOf(false)
+        private set
     var refreshing by mutableStateOf(false)
+        private set
+    var initialLoadFailed by mutableStateOf(false)
+        private set
 
     suspend fun ensureLoaded() {
-        if (loaded) return
-        refresh()
+        if (!loaded) refresh()
     }
 
-    suspend fun refresh() {
+    suspend fun refresh(): Boolean {
+        if (refreshing) return true
         refreshing = true
-        try {
-            presets = HubClient.listAll()
+        return try {
+            presets = loadPresets()
             loaded = true
+            initialLoadFailed = false
+            true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            initialLoadFailed = !loaded
+            false
         } finally {
             refreshing = false
         }
     }
 }
+
+private val presetCloudState = PresetCloudState(HubClient::listAll)
 
 /**
  * 一条本地预设的云端状态快照（自查接口 / 公开列表快照二选一得来）。
@@ -455,7 +470,7 @@ internal fun PresetConfigPage(
         scope.launch { pagerState.animateScrollToPage(target.ordinal) }
     }
     val localPresets = remember(reload, context) { PresetStore.loadLocal(context) }
-    val cloudPresets = PresetCloudState.presets
+    val cloudPresets = presetCloudState.presets
 
     val cloudLoadFailed = stringResource(R.string.preset_cloud_load_failed)
 
@@ -477,7 +492,7 @@ internal fun PresetConfigPage(
         // 设备 id 首次使用时要生成并落盘，放 IO 线程；一条循环里只取一次。
         val deviceId = withContext(Dispatchers.IO) { PresetStore.deviceId(context) }
         // 刻意读对象属性而非组合期的快照：下拉刷新刚更新过列表，必须用最新那份。
-        val listedById = PresetCloudState.presets.associateBy { it.id }
+        val listedById = presetCloudState.presets.associateBy { it.id }
         var changed = false
         for (preset in targets) {
             val listed = listedById[HubClient.cloudKey(preset.hubId)]
@@ -544,8 +559,10 @@ internal fun PresetConfigPage(
 
     fun refreshCloud() {
         scope.launch {
-            runCatching { PresetCloudState.refresh() }
-                .onFailure { snackbarState.showSnackbar(cloudLoadFailed) }
+            if (presetCloudState.refreshing) return@launch
+            if (!presetCloudState.refresh() && presetCloudState.loaded) {
+                snackbarState.showSnackbar(cloudLoadFailed)
+            }
             refreshHubStatuses(force = true)
         }
     }
@@ -588,10 +605,8 @@ internal fun PresetConfigPage(
             }
         }
     }
-    // 仅在软件本次启动后首次进入页面时自动拉取；再次进入复用进程内列表，手动下拉才刷新。
     LaunchedEffect(Unit) {
-        runCatching { PresetCloudState.ensureLoaded() }
-            .onFailure { snackbarState.showSnackbar(cloudLoadFailed) }
+        presetCloudState.ensureLoaded()
         // 列表到位后再回填本地条目的云端状态（审核中 / 被拒的靠自查接口）。
         refreshHubStatuses(force = false)
     }
@@ -696,7 +711,7 @@ internal fun PresetConfigPage(
             }
         },
         snackbarHost = { SnackbarHost(snackbarState) },
-        isRefreshing = PresetCloudState.refreshing,
+        isRefreshing = presetCloudState.refreshing,
         onRefresh = { refreshCloud() },
         overlay = {
             GlassIconDropdownMenu(
@@ -717,8 +732,8 @@ internal fun PresetConfigPage(
         val filteredPresets = remember(sortedPresets, keyword) {
             if (keyword.isBlank()) sortedPresets else sortedPresets.filter { it.matchesQuery(keyword) }
         }
-        // 首次加载云端列表时暂缓显示空态。
-        val emptyHintVisible = keyword.isNotBlank() || tab == PresetTab.Mine || PresetCloudState.loaded
+        val showLoadError = tab != PresetTab.Mine && presetCloudState.initialLoadFailed && !presetCloudState.refreshing
+        val emptyHintVisible = tab == PresetTab.Mine || presetCloudState.loaded
         val emptyLabel = stringResource(R.string.preset_list_empty)
         val pageItems: LazyGridScope.() -> Unit = {
             items(filteredPresets, key = { it.id }) { preset ->
@@ -735,7 +750,23 @@ internal fun PresetConfigPage(
                     },
                 )
             }
-            if (filteredPresets.isEmpty() && emptyHintVisible) {
+            if (showLoadError) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 64.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(cloudLoadFailed, color = MiuixTheme.colorScheme.error)
+                        AppActionButton(
+                            onClick = ::refreshCloud,
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                        ) {
+                            Text(stringResource(R.string.retry))
+                        }
+                    }
+                }
+            } else if (filteredPresets.isEmpty() && emptyHintVisible) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Box(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 64.dp),

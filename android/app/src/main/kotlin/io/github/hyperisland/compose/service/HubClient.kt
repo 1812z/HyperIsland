@@ -2,6 +2,7 @@ package io.github.hyperisland.compose.service
 
 import io.github.hyperisland.BuildConfig
 import io.github.hyperisland.compose.data.ConfigPreset
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -44,14 +45,8 @@ internal object HubClient {
     /** 拉取全部已发布配置的列表元数据（不含正文）。列表不累加下载量。 */
     suspend fun listAll(): List<ConfigPreset> = withContext(Dispatchers.IO) {
         val result = mutableListOf<ConfigPreset>()
-        val (firstCode, first) = request("GET", "/api/configs?page=1")
-        if (firstCode !in 200..299) return@withContext result
-        appendItems(first, result)
-        val pages = first.optInt("pages", 1)
-        for (page in 2..pages) {
-            val (code, body) = request("GET", "/api/configs?page=$page")
-            if (code in 200..299) appendItems(body, result)
-        }
+        val pages = appendListPage(1, result)
+        for (page in 2..pages) appendListPage(page, result)
         result
     }
 
@@ -134,11 +129,15 @@ internal object HubClient {
 
     private fun encodeQuery(value: String): String = URLEncoder.encode(value, "UTF-8")
 
-    private fun appendItems(root: JSONObject, into: MutableList<ConfigPreset>) {
-        val items = root.optJSONArray("items") ?: return
+    private fun appendListPage(page: Int, into: MutableList<ConfigPreset>): Int {
+        val (code, body) = request("GET", "/api/configs?page=$page")
+        if (code !in 200..299) throw HubException(code, body.optString("error"), body.opt("detail"))
+        val items = body.optJSONArray("items") ?: throw IOException("Invalid preset list page $page")
         for (index in 0 until items.length()) {
-            items.optJSONObject(index)?.let { into += it.toSummaryPreset() }
+            val item = items.optJSONObject(index) ?: throw IOException("Invalid preset on list page $page")
+            into += item.toSummaryPreset()
         }
+        return body.optInt("pages", 1)
     }
 
     private fun request(

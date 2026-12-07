@@ -3,16 +3,22 @@ package io.github.hyperisland.xposed.hook.SystemUI
 import io.github.hyperisland.xposed.diagnostics.profiledHook
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Region
 import android.service.notification.StatusBarNotification
+import android.view.View
 import io.github.hyperisland.xposed.log
 import io.github.hyperisland.xposed.hook.BaseHook
 import io.github.hyperisland.xposed.utils.HookUtils
 import io.github.libxposed.api.XposedModule
+import io.github.libxposed.api.XposedInterface.HookHandle
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
+import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Publishes SystemUI's semantic island show/hide transitions without frame polling. */
 object DynamicIslandVisibilityHook : BaseHook() {
@@ -22,12 +28,15 @@ object DynamicIslandVisibilityHook : BaseHook() {
         "miui.systemui.dynamicisland.event.DynamicIslandEventCoordinator"
     private const val CONTENT_VIEW_CLASS =
         "miui.systemui.dynamicisland.window.content.DynamicIslandContentView"
+    private const val WINDOW_VIEW_CLASS =
+        "miui.systemui.dynamicisland.window.DynamicIslandWindowView"
     private const val STATUS_BAR_ISLAND_CONTROLLER_CLASS =
         "com.android.systemui.statusbar.StatusBarIslandControllerImpl"
     private const val DYNAMIC_ISLAND_CONTROLLER_CLASS =
         "com.android.systemui.statusbar.notification.DynamicIslandController"
     private const val ANIMATION_CONTROLLER_CLASS =
         "miui.systemui.dynamicisland.anim.DynamicIslandAnimationController"
+    private val occupiedStates = setOf("BigIsland", "SmallIsland", "Expanded", "ShowOnceBigIsland")
 
     private val hookedCoordinatorClassLoaders = ConcurrentHashMap.newKeySet<Int>()
     private val hookedContentClassLoaders = ConcurrentHashMap.newKeySet<Int>()
@@ -37,6 +46,13 @@ object DynamicIslandVisibilityHook : BaseHook() {
     private val listeners = ConcurrentHashMap.newKeySet<(Event) -> Unit>()
     private val visibleEventsByView = Collections.synchronizedMap(WeakHashMap<Any, Event>())
     private val visibilityByKey = ConcurrentHashMap<String, Boolean>()
+    private val slotHookClasses = Collections.newSetFromMap(WeakHashMap<Class<*>, Boolean>())
+    private val slotListeners = ConcurrentHashMap.newKeySet<(Set<String>) -> Unit>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val slotReadPending = AtomicBoolean()
+
+    @Volatile
+    private var slotWindow: SlotWindow? = null
 
     @Volatile
     private var globalVisibility: Boolean? = null
@@ -48,9 +64,6 @@ object DynamicIslandVisibilityHook : BaseHook() {
     @Volatile
     private var lifecycleAvailable = false
 
-    @Volatile
-    private var statusBarCountAvailable = false
-
     override fun getTag() = TAG
 
     override fun onInit(module: XposedModule, param: PackageLoadedParam) {
@@ -59,13 +72,115 @@ object DynamicIslandVisibilityHook : BaseHook() {
         hookContentLifecycle(module, param.defaultClassLoader)
         hookCoordinator(module, param.defaultClassLoader)
         hookAnimationFallback(module, param.defaultClassLoader)
+        hookSlotUpdates(module, param.defaultClassLoader)
         HookUtils.hookDynamicClassLoaders(module, ClassLoader.getSystemClassLoader()) { classLoader ->
             hookStatusBarIslandCount(module, classLoader)
             hookStatusBarIslandRegion(module, classLoader)
             hookContentLifecycle(module, classLoader)
             hookCoordinator(module, classLoader)
             hookAnimationFallback(module, classLoader)
+            hookSlotUpdates(module, classLoader)
         }
+    }
+
+    private class SlotAccess(loader: ClassLoader) {
+        val windowClass = loader.loadClass(WINDOW_VIEW_CLASS)
+        val contentClass = loader.loadClass(CONTENT_VIEW_CLASS)
+        private val coordinatorClass = loader.loadClass(EVENT_COORDINATOR_CLASS)
+        val fromContent = contentClass.getMethod("getDynamicIslandEventCoordinator")
+        val fromCoordinator = coordinatorClass.getMethod("getWindowView")
+        val attach = windowClass.getDeclaredMethod("onAttachedToWindow")
+        private val state = contentClass.getMethod("getState")
+        val setState = checkNotNull(contentClass.superclass).getDeclaredMethod("setState", state.returnType)
+        private val key = contentClass.getMethod("getIslandKey")
+        private val slots = listOf(
+            "getCurrentBigIslandState", "getCurrentSmallIslandState",
+            "getCurrentExpandedState", "getCurrentTempShowBigIslandState",
+        ).map { windowClass.getMethod(it) }
+        fun keys(window: View): Set<String> = slots.mapNotNullTo(mutableSetOf()) { slot ->
+            val content = slot.invoke(window) ?: return@mapNotNullTo null
+            val stateName = state.invoke(content)?.javaClass?.simpleName
+            if (stateName in occupiedStates) key.invoke(content) as? String else null
+        }
+    }
+
+    private class SlotWindow(window: View, val access: SlotAccess) {
+        val view = WeakReference(window)
+    }
+
+    private fun hookSlotUpdates(module: XposedModule, loader: ClassLoader) {
+        if (!HookUtils.isIslandLoaderReady(loader)) return
+        val access = runCatching { SlotAccess(loader) }.getOrElse {
+            logError(module, "island slot access unavailable: ${it.message}")
+            return
+        }
+        synchronized(slotHookClasses) {
+            if (slotHookClasses.size >= 32 || !slotHookClasses.add(access.windowClass)) return
+        }
+        val handles = mutableListOf<HookHandle>()
+        try {
+            handles += module.profiledHook("DynamicIslandVisibilityHook", access.attach).intercept { chain ->
+                val result = chain.proceed()
+                (chain.thisObject as? View)?.let { observeSlots(it, access) }
+                result
+            }
+            handles += module.profiledHook("DynamicIslandVisibilityHook", access.setState).intercept { chain ->
+                val result = chain.proceed()
+                val content = chain.thisObject
+                if (access.contentClass.isInstance(content)) {
+                    try {
+                        val coordinator = access.fromContent.invoke(content)
+                        val window = coordinator?.let { access.fromCoordinator.invoke(it) } as? View
+                        if (window != null) observeSlots(window, access)
+                    } catch (e: ReflectiveOperationException) {
+                        logFailureOnce(module, "slot-window") { "island slot window unavailable: ${e.message}" }
+                    }
+                }
+                result
+            }
+        } catch (e: Throwable) {
+            handles.asReversed().forEach { handle ->
+                try {
+                    handle.unhook()
+                } catch (unhookError: Exception) {
+                    logFailureOnce(module, "slot-unhook") { "island slot unhook failed: ${unhookError.message}" }
+                }
+            }
+            synchronized(slotHookClasses) { slotHookClasses.remove(access.windowClass) }
+            logError(module, "island slot hook failed: ${e.message}")
+        }
+    }
+
+    private fun observeSlots(window: View, access: SlotAccess) {
+        if (!window.isAttachedToWindow) return
+        if (slotWindow?.view?.get() !== window) slotWindow = SlotWindow(window, access)
+        requestSlotRead()
+    }
+
+    internal fun requestSlotRead() {
+        if (!hasSlotWindow()) return
+        // Slot changes from one native event can update several content views in succession.
+        if (!slotReadPending.compareAndSet(false, true)) return
+        mainHandler.post {
+            slotReadPending.set(false)
+            currentSlotKeys()?.let { keys ->
+                slotListeners.forEach { listener -> listener(keys) }
+            }
+        }
+    }
+
+    // An empty set means an attached window was read successfully and has no occupied slots.
+    internal fun currentSlotKeys(): Set<String>? {
+        val tracked = slotWindow ?: return null
+        val window = tracked.view.get()?.takeIf { it.isAttachedToWindow } ?: return null
+        return runCatching { tracked.access.keys(window) }.getOrNull()
+    }
+
+    internal fun hasSlotWindow(): Boolean =
+        slotWindow?.view?.get()?.isAttachedToWindow == true
+
+    internal fun addSlotListener(listener: (Set<String>) -> Unit) {
+        slotListeners.add(listener)
     }
 
     private fun hookStatusBarIslandRegion(module: XposedModule, classLoader: ClassLoader) {
@@ -113,22 +228,19 @@ object DynamicIslandVisibilityHook : BaseHook() {
                 return
             }
             val methods = clazz.declaredMethods.filter { method ->
-                method.name == "onIslandCountChanged" && method.parameterCount == 3 &&
-                    method.parameterTypes[0] == Boolean::class.javaPrimitiveType &&
-                    method.parameterTypes[2] == String::class.java
+                if (method.name != "onIslandCountChanged" || method.parameterCount != 3) return@filter false
+                val (first, middle, last) = method.parameterTypes
+                middle == Int::class.javaPrimitiveType &&
+                    ((first == Boolean::class.javaPrimitiveType && last == String::class.java) ||
+                        (first == String::class.java && last == Boolean::class.javaPrimitiveType))
             }
             methods.forEach { method ->
                 module.profiledHook("DynamicIslandVisibilityHook", method).intercept { chain ->
-                    val added = chain.args.getOrNull(0) as? Boolean
-                    val prop = chain.args.getOrNull(1) as? Int
-                    val key = chain.args.getOrNull(2) as? String
-                    if (added != null && key != null) dispatchStatusBarCount(added, prop, key)
-                    chain.proceed()
+                    val result = chain.proceed()
+                    // Registration also happens for hidden content updates.
+                    requestSlotRead()
+                    result
                 }
-            }
-            if (methods.isNotEmpty()) {
-                statusBarCountAvailable = true
-                available = true
             }
             log(module) { "hooked status bar island count (cl=$classLoaderId, methods=${methods.size})" }
         } catch (e: Throwable) {
@@ -157,7 +269,7 @@ object DynamicIslandVisibilityHook : BaseHook() {
                     val visible = method.name == "showIslandLayout"
                     module.profiledHook("DynamicIslandVisibilityHook", method).intercept { chain ->
                         chain.thisObject?.let { view ->
-                            dispatchView(view, visible, forwardedToastOnly = statusBarCountAvailable)
+                            dispatchView(view, visible)
                         }
                         chain.proceed()
                     }
@@ -254,22 +366,6 @@ object DynamicIslandVisibilityHook : BaseHook() {
         dispatchView(view, visible)
     }
 
-    private fun dispatchStatusBarCount(added: Boolean, prop: Int?, key: String) {
-        val event = Event(
-            key = key,
-            visible = added,
-            notificationId = notificationIdFromKey(key),
-            sourcePackage = key.split('|').getOrNull(1)?.takeIf { it.contains('.') },
-            sourceChannel = null,
-        )
-        //diag("source=statusBarIslandCount key=$key visible=$added prop=$prop id=${event.notificationId}")
-        // Removal only unregisters status-bar island info; the rendered small island may remain.
-        if (!added) return
-        val previous = visibilityByKey.put(key, true)
-        if (previous == true) return
-        listeners.forEach { listener -> runCatching { listener(event) } }
-    }
-
     private fun dispatchGlobalVisibility(visible: Boolean) {
         val previous = globalVisibility
         if (previous == visible) return
@@ -286,10 +382,10 @@ object DynamicIslandVisibilityHook : BaseHook() {
         listeners.forEach { listener -> runCatching { listener(event) } }
     }
 
-    private fun dispatchView(view: Any, visible: Boolean, forwardedToastOnly: Boolean = false) {
+    private fun dispatchView(view: Any, visible: Boolean) {
+        if (visible && invokeNoArg(view, "getState")?.javaClass?.simpleName !in occupiedStates) return
         val previousEvent = if (visible) null else visibleEventsByView[view]
         if (previousEvent != null) {
-            if (forwardedToastOnly && !previousEvent.isForwardedToast) return
             visibleEventsByView.remove(view)
             dispatchViewEvent(previousEvent.copy(visible = false))
             return
@@ -314,25 +410,22 @@ object DynamicIslandVisibilityHook : BaseHook() {
             sourceChannel = notificationExtras?.getString("hyperisland_source_channel")
                 ?: extras?.getString("hyperisland_source_channel"),
         )
-        if (forwardedToastOnly && !event.isForwardedToast) return
         if (visible) visibleEventsByView[view] = event
         dispatchViewEvent(event)
     }
 
     private fun dispatchViewEvent(event: Event) {
         val previous = visibilityByKey.put(event.key, event.visible)
-        // A count event for the same key can arrive first without the Toast source channel.
         if (previous == event.visible && !(event.visible && event.isForwardedToast)) return
         listeners.forEach { listener -> runCatching { listener(event) } }
     }
 
     private fun dispatchLegacyState(state: Any?) {
         state ?: return
-        val stateText = invokeNoArg(state, "getState")?.toString() ?: return
+        val stateName = invokeNoArg(state, "getState")?.javaClass?.simpleName ?: return
         val visible = when {
-            stateText.contains("Deleted") -> false
-            stateText.contains("BigIsland") || stateText.contains("SmallIsland") ||
-                stateText.contains("Expand") -> true
+            stateName == "Deleted" -> false
+            stateName in occupiedStates -> true
             else -> return
         }
         val data = sequenceOf("getCurrentIslandData", "getIslandData", "getData")

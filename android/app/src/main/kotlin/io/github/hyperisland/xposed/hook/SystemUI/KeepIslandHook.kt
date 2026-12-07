@@ -3,7 +3,6 @@ package io.github.hyperisland.xposed.hook
 import io.github.hyperisland.xposed.diagnostics.profiledHook
 
 import android.app.Application
-import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.os.BatteryManager
@@ -136,6 +135,7 @@ object KeepIslandHook : BaseHook() {
     private var cachedModule: XposedModule? = null
 
     private val activeRealKeys = ConcurrentHashMap.newKeySet<String>()
+    private var keepSlotConflicted = false
 
     @Volatile
     private var autoHideTrackingEnabled = false
@@ -565,7 +565,7 @@ object KeepIslandHook : BaseHook() {
         private val state = content.getMethod("getState")
         private val islandData = content.getMethod("getCurrentIslandData")
         val dataKey = islandData.returnType.getMethod("getKey")
-        val getWindow = controller.getMethod("getView")
+        val getWindow = runCatching { controller.getMethod("getView") }.getOrNull()
         val findView = window.getMethod("getViewFromList", String::class.java)
         val sendEvent = controller.getMethod(
             "sendWindowAnimEvent", String::class.java, Boolean::class.javaPrimitiveType,
@@ -582,8 +582,17 @@ object KeepIslandHook : BaseHook() {
             "clearAfterDelete", islandData.returnType, String::class.java, Boolean::class.javaPrimitiveType,
         )
         private val coordinator = window.getMethod("getEventCoordinator")
-        private val inRebuild = coordinator.returnType.getMethod("getInConfigRebuild")
-        private val appIslands = window.getMethod("getCurrentAppExpandedState", String::class.java)
+        private val event = loader.loadClass(ISLAND_PACKAGE + "event.DynamicIslandEvent")
+        val addEvent = loader.loadClass(ISLAND_PACKAGE + "event.DynamicIslandEvent\$AddDynamicIsland")
+        val dispatchEvent = coordinator.returnType.getMethod("dispatchEvent", event, content)
+        val eventWindow = coordinator.returnType.getMethod("getWindowView")
+        val getController = window.getMethod("getWindowViewController")
+        private val inRebuild = runCatching {
+            coordinator.returnType.getMethod("getInConfigRebuild")
+        }.getOrNull()
+        private val appIslands = runCatching {
+            window.getMethod("getCurrentAppExpandedState", String::class.java)
+        }.getOrNull()
         private val big = window.getMethod("getCurrentBigIslandState")
         private val small = window.getMethod("getCurrentSmallIslandState")
 
@@ -593,15 +602,20 @@ object KeepIslandHook : BaseHook() {
         fun slots(window: Any) = listOfNotNull(big.invoke(window), small.invoke(window))
 
         fun isRebuilding(window: Any): Boolean =
-            coordinator.invoke(window)?.let { inRebuild.invoke(it) == true } == true
+            inRebuild != null && coordinator.invoke(window)?.let { inRebuild.invoke(it) == true } == true
 
         fun isInApp(view: Any): Boolean {
             val current = state.invoke(view)
             return appExpanded.isInstance(current) || subAppExpanded.isInstance(current)
         }
 
+        fun isEmbedded(view: Any): Boolean = when (state.invoke(view)?.javaClass?.simpleName) {
+            "AppExpanded", "SubAppExpanded", "MiniWindowExpanded", "SubMiniWindowExpanded" -> true
+            else -> false
+        }
+
         fun returningKeys(window: Any, pkg: String): Set<String> {
-            val candidates = appIslands.invoke(window, pkg) as? List<*> ?: return emptySet()
+            val candidates = appIslands?.invoke(window, pkg) as? List<*> ?: return emptySet()
             if (candidates.none { it != null && appExpanded.isInstance(state.invoke(it)) }) {
                 return emptySet()
             }
@@ -638,6 +652,20 @@ object KeepIslandHook : BaseHook() {
                     else -> chain.proceed()
                 }
             }
+            handles += module.profiledHook("KeepIslandHook", access.dispatchEvent).intercept { chain ->
+                val incoming = chain.args[1]
+                if (incoming != null && access.addEvent.isInstance(chain.args[0]) &&
+                    Looper.myLooper() == mainHandler.looper
+                ) {
+                    runCatching {
+                        val window = access.eventWindow.invoke(chain.thisObject) as? View
+                        if (window != null) prepareIncomingIsland(access, window, incoming)
+                    }.onFailure {
+                        logFailureOnce(module, "incoming-island") { "incoming island handoff failed: ${it.message}" }
+                    }
+                }
+                chain.proceed()
+            }
             handles += module.profiledHook("KeepIslandHook", access.exitApp).intercept { chain ->
                 val result = chain.proceed()
                 val handoff = closeHandoff
@@ -668,7 +696,9 @@ object KeepIslandHook : BaseHook() {
                 val window = chain.thisObject
                 if (key != null && window != null) {
                     val handoff = closeHandoff
-                    if (handoff != null && handoff.keepKey == key && handoff.window.get() === window) {
+                    if (key == immediateRemovalKey.get() ||
+                        (handoff != null && handoff.keepKey == key && handoff.window.get() === window)
+                    ) {
                         removedKeepSlot = RemovedKeepSlot(window, key)
                     }
                     if (key in handoffTrackedKeys) {
@@ -712,6 +742,41 @@ object KeepIslandHook : BaseHook() {
         }
     }
 
+    private fun prepareIncomingIsland(access: AppCloseAccess, window: View, incoming: Any) {
+        val key = access.key(incoming) ?: return
+        if (isKeepIslandKey(key)) {
+            if (removedKeepSlot?.window?.get() === window) removedKeepSlot = null
+            return
+        }
+        if (!autoHideTrackingEnabled || !posted || closeHandoff != null ||
+            immediateRemovalKey.get() != null || SingleIslandDispatchHook.isActive() ||
+            !window.isAttachedToWindow || access.isRebuilding(window) || access.isEmbedded(incoming)
+        ) return
+        val currentSlots = access.slots(window)
+        val keepKey = currentSlots.firstNotNullOfOrNull { access.key(it)?.takeIf(::isKeepIslandKey) }
+            ?: return
+        val controller = access.getController.invoke(window) ?: return
+        val context = appContext ?: return
+        // The window dispatches AddDynamicIsland after its foreground/mini-window checks.
+        // Slot allocation and animation for this event have yet to run.
+        removeKeepSlot(access, controller, keepKey)
+        markRealIslandVisible(context, key)
+        DynamicIslandVisibilityHook.requestSlotRead()
+        diag {
+            val removed = access.slots(window).none { access.key(it) == keepKey }
+            "incoming island handoff key=$key removedBeforeLayout=$removed"
+        }
+    }
+
+    private fun removeKeepSlot(access: AppCloseAccess, controller: Any, keepKey: String) {
+        immediateRemovalKey.set(keepKey)
+        try {
+            access.removeIsland.invoke(controller, keepKey)
+        } finally {
+            immediateRemovalKey.remove()
+        }
+    }
+
     private fun prepareCloseHandoff(access: AppCloseAccess, controller: Any, pkg: String) {
         if (SingleIslandDispatchHook.isActive() || !autoHideTrackingEnabled ||
             !posted || closeHandoff != null || appContext == null
@@ -719,7 +784,7 @@ object KeepIslandHook : BaseHook() {
         if (!ConfigManager.getBoolean(PREF_KEY_AUTO_HIDE, true) || !profileBoolean(PREF_KEY, false) ||
             !shouldPostKeepNotification()
         ) return
-        val window = access.getWindow.invoke(controller) as? View ?: return
+        val window = access.getWindow?.invoke(controller) as? View ?: return
         if (!window.isAttachedToWindow || window.resources.configuration.smallestScreenWidthDp >= 600) return
         if (access.isRebuilding(window)) return
         val keepKey = access.slots(window).firstNotNullOfOrNull { access.key(it)?.takeIf(::isKeepIslandKey) }
@@ -733,15 +798,10 @@ object KeepIslandHook : BaseHook() {
         val timeout = Runnable { finishCloseHandoff(access, handoff, expired = true) }
         closeHandoffTimeout = timeout
         mainHandler.postDelayed(timeout, CLOSE_HANDOFF_TIMEOUT_MS)
-        immediateRemovalKey.set(keepKey)
-        try {
-            access.removeIsland.invoke(controller, keepKey)
-            diag {
-                val removed = access.slots(window).none { access.key(it) == keepKey }
-                "app-close handoff prepared pkg=$pkg key=$keepKey removedBeforePrediction=$removed"
-            }
-        } finally {
-            immediateRemovalKey.remove()
+        removeKeepSlot(access, controller, keepKey)
+        diag {
+            val removed = access.slots(window).none { access.key(it) == keepKey }
+            "app-close handoff prepared pkg=$pkg key=$keepKey removedBeforePrediction=$removed"
         }
     }
 
@@ -820,30 +880,49 @@ object KeepIslandHook : BaseHook() {
     private fun handleIslandVisibilityEvent(event: DynamicIslandVisibilityHook.Event) {
         val ctx = appContext ?: return
         if (!autoHideTrackingEnabled) return
-        if (event.global) {
-            diag { "ignored global island region visible=${event.visible}" }
+        if (event.global || isKeepIslandKey(event.key) || event.sourceChannel == KEEP_ISLAND_CHANNEL) return
+        if (DynamicIslandVisibilityHook.hasSlotWindow()) {
+            DynamicIslandVisibilityHook.requestSlotRead()
             return
         }
-        if (event.notificationId == KEEP_ISLAND_NOTIF_ID ||
-            event.sourceChannel == KEEP_ISLAND_CHANNEL
-        ) {
-            diag { "ignored keep island key=${event.key} visible=${event.visible}" }
-            return
+        if (event.visible) {
+            markRealIslandVisible(ctx, event.key)
+        } else {
+            markRealIslandHidden(event.key)
         }
-        if (event.visible && !event.isForwardedToast && event.sourcePackage != "com.android.systemui" &&
-            event.sourcePackage == foregroundPackage(ctx)
-        ) {
-            diag { "ignored foreground island key=${event.key} pkg=${event.sourcePackage}" }
-            return
-        }
-        if (event.visible) markRealIslandVisible(ctx, event.key) else markRealIslandHidden(event.key)
         diag { "accepted island key=${event.key} visible=${event.visible} active=${activeRealKeys.size}" }
+    }
+
+    private fun handleIslandSlots(keys: Set<String>) {
+        val context = appContext ?: return
+        if (!autoHideTrackingEnabled) return
+        val wasOccupied = activeRealKeys.isNotEmpty()
+        replaceRealIslandKeys(keys)
+        val occupied = activeRealKeys.isNotEmpty()
+        val conflict = occupied && keys.any(::isKeepIslandKey)
+        val newConflict = conflict && !keepSlotConflicted
+        keepSlotConflicted = conflict
+        if (occupied) {
+            cancelPendingRestore()
+            if ((!wasOccupied || newConflict) && posted) updateKeepIslandContent(context, force = true)
+        } else if (wasOccupied) {
+            scheduleRestore()
+        }
+        if (wasOccupied != occupied || newConflict) {
+            diag { "island slot occupancy changed active=${activeRealKeys.size}" }
+        }
+    }
+
+    private fun replaceRealIslandKeys(keys: Set<String>) {
+        activeRealKeys.retainAll(keys)
+        keys.filterNotTo(activeRealKeys, ::isKeepIslandKey)
     }
 
     private fun registerIslandVisibilityListener() {
         if (islandVisibilityListenerRegistered) return
         islandVisibilityListenerRegistered = true
         DynamicIslandVisibilityHook.addListener(islandVisibilityListener)
+        DynamicIslandVisibilityHook.addSlotListener(::handleIslandSlots)
     }
 
     private inline fun diag(message: () -> String) {
@@ -881,13 +960,20 @@ object KeepIslandHook : BaseHook() {
             activeRealKeys.clear()
         }
         autoHideTrackingEnabled = islandEnabled && autoHide && shouldPostKeepNotification()
-        if (!autoHideTrackingEnabled) {
+        if (autoHideTrackingEnabled) {
+            DynamicIslandVisibilityHook.currentSlotKeys()?.let { keys ->
+                val wasOccupied = activeRealKeys.isNotEmpty()
+                replaceRealIslandKeys(keys)
+                if (wasOccupied && activeRealKeys.isEmpty()) scheduleRestore()
+            }
+        } else {
             clearCloseHandoff()
             removedKeepSlot = null
             handoffTrackedKeys.clear()
+            keepSlotConflicted = false
+            cancelPendingRestore()
         }
         if (shouldPostKeepNotification()) {
-            cancelPendingRestore()
             if (!posted) {
                 postKeepIsland(ctx, restore = true)
             } else {
@@ -2068,6 +2154,7 @@ object KeepIslandHook : BaseHook() {
         cancelPendingRestore()
         val runnable = Runnable {
             restoreRunnable = null
+            DynamicIslandVisibilityHook.currentSlotKeys()?.let(::replaceRealIslandKeys)
             if (activeRealKeys.isNotEmpty()) return@Runnable
             evaluateKeepIsland()
         }
@@ -2185,14 +2272,6 @@ object KeepIslandHook : BaseHook() {
                 ?.rotation
         }.getOrNull()
         return rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
-    }
-
-    private fun foregroundPackage(context: Context): String {
-        return runCatching {
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            @Suppress("DEPRECATION")
-            am.getRunningTasks(1).firstOrNull()?.topActivity?.packageName.orEmpty()
-        }.getOrDefault("")
     }
 
     private data class ContentConfig(
