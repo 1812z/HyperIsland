@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
 import android.view.View
-import android.view.ViewTreeObserver
 import io.github.hyperisland.xposed.hook.BaseHook
 import io.github.hyperisland.xposed.hook.StatusBarTextColorHook
 import io.github.hyperisland.xposed.hook.SystemUI.IslandTransitionVisualHook
@@ -40,12 +39,6 @@ object IslandBlurHook : BaseHook() {
         "miui.systemui.dynamicisland.window.content.DynamicIslandContentFakeView"
     private const val BACKGROUND_VIEW_CLASS =
         "miui.systemui.dynamicisland.DynamicIslandBackgroundView"
-    private const val CONTENT_VIEW_CONTROLLER_CLASS =
-        "miui.systemui.dynamicisland.window.content.DynamicIslandContentViewController"
-    private const val ANIMATION_DELEGATE_CLASS =
-        "miui.systemui.dynamicisland.anim.DynamicIslandAnimationDelegate"
-    private const val NO_CONTENT_CLEANUP_TIMEOUT_MS = 700L
-    private val RENDER_ORDER = arrayOf(IslandType.EXPAND, IslandType.BIG, IslandType.SMALL)
     private val hookedContentClasses = Collections.synchronizedSet(
         Collections.newSetFromMap(WeakHashMap<Class<*>, Boolean>())
     )
@@ -58,23 +51,8 @@ object IslandBlurHook : BaseHook() {
     private val refreshTargets = Collections.synchronizedMap(
         WeakHashMap<View, RefreshTarget>()
     )
-    private val controllerVisibility = Collections.synchronizedMap(
-        WeakHashMap<Any, Boolean>()
-    )
-    private val controllerTargets = Collections.synchronizedMap(
-        WeakHashMap<Any, WeakReference<View>>()
-    )
-    private val pendingVisibilityChecks = Collections.synchronizedSet(
-        Collections.newSetFromMap(WeakHashMap<Any, Boolean>())
-    )
-    private val pendingNoContentCleanups = Collections.synchronizedMap(
-        WeakHashMap<Any, PendingNoContentCleanup>()
-    )
     private val contentLastTypes = Collections.synchronizedMap(
         WeakHashMap<Any, IslandType>()
-    )
-    private val pendingSoftCommits = Collections.synchronizedMap(
-        WeakHashMap<View, PendingSoftCommit>()
     )
     private val mainHandler = Handler(Looper.getMainLooper())
     private val refreshRunnable = Runnable { refreshTrackedViews() }
@@ -95,6 +73,29 @@ object IslandBlurHook : BaseHook() {
 
     @Volatile
     private var tempHideRecoveryPending = false
+
+    private val softCommits = IslandSoftCommitQueue(::materialForType, ::commitVisibleSoftTarget)
+    private val noContentCleanup = IslandNoContentCleanup(mainHandler) { content, background, drawableField, reason ->
+        deactivateOuterBlur(background, drawableField, reason)
+        contentLastTypes.remove(content)
+        if (outerBlurRegistry.isEmpty()) lastIslandType = null
+    }
+    private val visibilityObserver = IslandContentVisibilityObserver(
+        mainHandler,
+        cleanup = noContentCleanup,
+        needsObservation = {
+            configStore.anyMaterialEnabled || noContentCleanup.hasPending() || softCommits.hasPending() ||
+                !outerBlurRegistry.isEmpty() || tempHideRecoveryPending
+        },
+        lastType = { contentLastTypes[it] },
+        islandTempHidden = { islandTempHidden },
+        notificationPanelTempHide = { notificationPanelTempHide },
+        tempHideRecoveryPending = { tempHideRecoveryPending },
+        materialForType = ::materialForType,
+        commitVisibleSoftTarget = ::commitVisibleSoftTarget,
+        hideEdgeHighlight = outerBlurRegistry::hideEdgeHighlight,
+        onRecovered = { tempHideRecoveryPending = false },
+    )
 
     override fun getTag() = TAG
 
@@ -196,14 +197,14 @@ object IslandBlurHook : BaseHook() {
             )
             hookBackgroundDrawing(module, backgroundClass, outerDrawableField)
             hookBackgroundAlphaUpdates(module, backgroundClass)
-            hookContentVisibility(
+            visibilityObserver.install(
                 module,
                 classLoader,
                 stateField,
                 backgroundViewField,
                 outerDrawableField,
             )
-            hookAnimationCompletion(module, classLoader)
+            noContentCleanup.hookAnimationCompletion(module, classLoader)
             hookTempHiddenLifecycle(module, windowViewClass)
             module.profiledHook("IslandBlurHook", updateMethod).intercept { chain ->
                 val view = chain.args.getOrNull(0) as? View
@@ -221,7 +222,7 @@ object IslandBlurHook : BaseHook() {
                 ) {
                     val isReal = contentViewBeforeUpdate?.javaClass?.name != FAKE_CONTENT_VIEW_CLASS
                     val promoted = chain.args.getOrNull(1) as? Boolean ?: false
-                    cancelVisibleSoftCommit(view)
+                    softCommits.cancelVisibleSoftCommit(view)
                     SoftGlassController.release(view, restoreBackground = false, releaseSampling = false)
                     val result = chain.proceed()
                     if (isReal && contentViewBeforeUpdate != null) {
@@ -268,7 +269,7 @@ object IslandBlurHook : BaseHook() {
                     )
                 }
                 if (view != null && materialBeforeUpdate?.type != MaterialType.SOFT) {
-                    cancelVisibleSoftCommit(view)
+                    softCommits.cancelVisibleSoftCommit(view)
                 }
                 val realOwner = contentViewBeforeUpdate?.javaClass?.name != FAKE_CONTENT_VIEW_CLASS
                 var directSoftApplied = false
@@ -278,7 +279,7 @@ object IslandBlurHook : BaseHook() {
                         // Hidden preparation must not acquire a full-size RenderNode crop.
                         // An already-managed outgoing card may still be drawing its collapse,
                         // however: keep that material until its actual visibility edge.
-                        cancelVisibleSoftCommit(view)
+                        softCommits.cancelVisibleSoftCommit(view)
                         if (SoftGlassController.isManaged(view) && isActuallyVisible(view)) {
                             SoftGlassController.retireAfterDraw(view)
                         } else {
@@ -345,7 +346,7 @@ object IslandBlurHook : BaseHook() {
                         // Do not mutate the currently visible SMALL/BIG outer layer for a hidden
                         // EXPAND preparation. This callback is ownership metadata only.
                         if (deferredSoftCommit && realOwner) {
-                            armVisibleSoftCommit(
+                            softCommits.armVisibleSoftCommit(
                                 view,
                                 type,
                                 backgroundViewField,
@@ -473,7 +474,7 @@ object IslandBlurHook : BaseHook() {
                 if (contentView != null) contentLastTypes[contentView] = type
                 islandTypeHolder.set(type)
                 lastIslandType = type
-                cancelNoContentCleanup(contentView)
+                noContentCleanup.cancelNoContentCleanup(contentView)
             }
             try {
                 if (useSystemBackground) {
@@ -557,7 +558,7 @@ object IslandBlurHook : BaseHook() {
                     // geometry until timeout was an obsolete workaround and only added UI-thread
                     // work. Gaussian materials still need the delayed drawable release below.
                     if (!leavingSoft) {
-                        scheduleNoContentCleanup(
+                        noContentCleanup.scheduleNoContentCleanup(
                             contentView,
                             stateField,
                             backgroundViewField,
@@ -575,108 +576,6 @@ object IslandBlurHook : BaseHook() {
     private fun materialForType(type: IslandType): MaterialConfig = configStore.materialFor(type)
 
     /** Hidden/Deleted starts the disappearance animation; its completion hook performs release. */
-    private fun scheduleNoContentCleanup(
-        contentView: Any,
-        stateField: java.lang.reflect.Field,
-        backgroundViewField: java.lang.reflect.Field,
-        outerDrawableField: java.lang.reflect.Field,
-    ) {
-        cancelNoContentCleanup(contentView)
-        val contentRef = WeakReference(contentView)
-        val cleanup = Runnable {
-            val contentView = contentRef.get() ?: return@Runnable
-            val currentState = runCatching { stateField.get(contentView) }.getOrNull()
-            if (!IslandStateResolver.isNoContent(currentState)) {
-                pendingNoContentCleanups.remove(contentView)
-                return@Runnable
-            }
-            finishNoContentCleanup(contentView, "no-content-timeout")
-        }
-        pendingNoContentCleanups[contentView] = PendingNoContentCleanup(
-            cleanup,
-            stateField,
-            backgroundViewField,
-            outerDrawableField,
-        )
-        mainHandler.postDelayed(cleanup, NO_CONTENT_CLEANUP_TIMEOUT_MS)
-    }
-
-    private fun cancelNoContentCleanup(contentView: Any?) {
-        if (contentView == null) return
-        pendingNoContentCleanups.remove(contentView)?.let { pending ->
-            mainHandler.removeCallbacks(pending.timeout)
-        }
-    }
-
-    private fun finishNoContentCleanup(contentView: Any?, reason: String) {
-        contentView ?: return
-        val pending = pendingNoContentCleanups.remove(contentView) ?: return
-        mainHandler.removeCallbacks(pending.timeout)
-        val currentState = runCatching { pending.stateField.get(contentView) }.getOrNull()
-        if (!IslandStateResolver.isNoContent(currentState)) return
-        val backgroundView = runCatching {
-            pending.backgroundViewField.get(contentView) as? View
-        }.getOrNull() ?: return
-        deactivateOuterBlur(backgroundView, pending.outerDrawableField, reason)
-        contentLastTypes.remove(contentView)
-        if (outerBlurRegistry.isEmpty()) lastIslandType = null
-    }
-
-    /** SystemUI toggles this flag from both Folme completion and cancellation callbacks. */
-    private fun hookAnimationCompletion(module: XposedModule, classLoader: ClassLoader) {
-        val delegateClass = runCatching {
-            Class.forName(ANIMATION_DELEGATE_CLASS, false, classLoader)
-        }.getOrNull() ?: return
-        val contentViewField = findField(delegateClass, "view") ?: return
-        delegateClass.declaredMethods
-            .filter { method ->
-                method.name == "setAnimating" &&
-                    method.parameterCount == 1 &&
-                    method.parameterTypes[0] == Boolean::class.javaPrimitiveType
-            }
-            .forEach { method ->
-                module.profiledHook("IslandBlurHook", method).intercept { chain ->
-                    val result = chain.proceed()
-                    if (chain.args.getOrNull(0) == false) {
-                        val contentView = runCatching {
-                            contentViewField.get(chain.thisObject)
-                        }.getOrNull()
-                        finishNoContentCleanup(contentView, "no-content-animation-finished")
-                    }
-                    result
-                }
-            }
-    }
-
-    /**
-     * SystemUI does not always call updateBackgroundBg for small/big views.
-     * Refresh the concrete views the same way the peer module does.
-     */
-    private fun refreshConcreteIslandViews(
-        contentView: Any,
-        updateMethod: Method,
-        type: IslandType,
-    ) {
-        val getterName = when (type) {
-            IslandType.SMALL -> "getSmallIslandView"
-            IslandType.BIG -> "getBigIslandView"
-            IslandType.EXPAND -> "getExpandedView"
-        }
-        // SOFT intentionally has no BlurDrawable config, so toBlurConfig().isActive is false.
-        // Gating this refresh on BlurConfig silently skipped the real SMALL/BIG views while
-        // the fake animation FrameLayouts still received Bionics, producing a transparent
-        // settled island after an apparently-correct transition.
-        val material = materialForType(type)
-        if (material.type != MaterialType.SOFT && !configForType(type).isActive) return
-        val getter = findMethod(contentView.javaClass, getterName)
-        val view = runCatching { getter?.invoke(contentView) as? View }.getOrNull()
-        if (view == null) return
-        if (material.type == MaterialType.SOFT && SoftGlassController.isActive(view)) {
-            SoftGlassController.cancelRetirement(view)
-            return
-        }
-        runCatching { updateMethod.invoke(contentView, view, false) }
-    }
 
     /** Marks View creation methods whose background callback prepares a future logical state. */
     private fun hookPreparationSources(module: XposedModule, classLoader: ClassLoader) {
@@ -707,28 +606,6 @@ object IslandBlurHook : BaseHook() {
     }
 
     /** Only the settled real state may own a Bionics RenderNode crop. */
-    private fun releaseInactiveConcreteSoftGlass(contentView: Any?, activeType: IslandType) {
-        contentView ?: return
-        IslandType.entries.asSequence()
-            .filter { it != activeType }
-            .mapNotNull { IslandStateResolver.concreteView(contentView, it) }
-            .filter(SoftGlassController::isManaged)
-            .forEach { SoftGlassController.retireAfterDraw(it) }
-    }
-
-    private fun releaseAllConcreteSoftGlass(
-        contentView: Any?,
-        preserveSystemSampling: Boolean = false,
-    ) {
-        contentView ?: return
-        IslandType.entries.asSequence()
-            .mapNotNull { IslandStateResolver.concreteView(contentView, it) }
-            .filter(SoftGlassController::isManaged)
-            .forEach { view ->
-                SoftGlassController.retireAfterDraw(view, preserveSystemSampling)
-            }
-    }
-
     private fun hookBackgroundDrawing(
         module: XposedModule,
         backgroundClass: Class<*>,
@@ -861,102 +738,6 @@ object IslandBlurHook : BaseHook() {
      * can never acquire its sampler lease. A target-local listener covers every real content
      * slot without maintaining a template/event whitelist.
      */
-    private fun armVisibleSoftCommit(
-        view: View,
-        expectedType: IslandType,
-        backgroundViewField: java.lang.reflect.Field,
-        outerDrawableField: java.lang.reflect.Field,
-    ) {
-        synchronized(pendingSoftCommits) {
-            if (pendingSoftCommits.containsKey(view)) return
-        }
-
-        val targetRef = WeakReference(view)
-        lateinit var preDrawListener: ViewTreeObserver.OnPreDrawListener
-        lateinit var attachListener: View.OnAttachStateChangeListener
-
-        preDrawListener = ViewTreeObserver.OnPreDrawListener {
-            val target = targetRef.get() ?: return@OnPreDrawListener true
-            val actualType = IslandStateResolver.forView(target) ?: expectedType
-            if (actualType != expectedType ||
-                materialForType(actualType).type != MaterialType.SOFT
-            ) {
-                cancelVisibleSoftCommit(target)
-                return@OnPreDrawListener true
-            }
-            val owner = findOwningContentView(target)
-            if (owner == null) return@OnPreDrawListener true
-            val ownerState = runCatching {
-                findField(owner.javaClass, "state")?.get(owner)
-            }.getOrNull()
-            val ownerType = IslandStateResolver.fromState(ownerState)
-            if (IslandStateResolver.isNoContent(ownerState) ||
-                (ownerType != null && ownerType != expectedType)
-            ) {
-                cancelVisibleSoftCommit(target)
-                return@OnPreDrawListener true
-            }
-            if (!isActuallyVisible(target)) return@OnPreDrawListener true
-
-            commitVisibleSoftTarget(
-                owner,
-                target,
-                actualType,
-                backgroundViewField,
-                outerDrawableField,
-            )
-            cancelVisibleSoftCommit(target)
-            true
-        }
-        attachListener = object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(target: View) {
-                registerVisibleSoftPreDraw(target)
-            }
-
-            override fun onViewDetachedFromWindow(target: View) {
-                cancelVisibleSoftCommit(target)
-            }
-        }
-        val pending = PendingSoftCommit(
-            preDrawListener = preDrawListener,
-            attachListener = attachListener,
-        )
-        pendingSoftCommits[view] = pending
-        view.addOnAttachStateChangeListener(attachListener)
-        if (view.isAttachedToWindow) registerVisibleSoftPreDraw(view)
-    }
-
-    private fun registerVisibleSoftPreDraw(view: View) {
-        val pending = pendingSoftCommits[view] ?: return
-        val observer = view.viewTreeObserver
-        val previousObserver = pending.observer?.get()
-        if (!observer.isAlive || previousObserver === observer) return
-        previousObserver?.takeIf(ViewTreeObserver::isAlive)
-            ?.removeOnPreDrawListener(pending.preDrawListener)
-        observer.addOnPreDrawListener(pending.preDrawListener)
-        pending.observer = WeakReference(observer)
-    }
-
-    private fun cancelVisibleSoftCommit(view: View) {
-        val pending = pendingSoftCommits.remove(view) ?: return
-        pending.observer?.get()?.takeIf(ViewTreeObserver::isAlive)
-            ?.removeOnPreDrawListener(pending.preDrawListener)
-        view.removeOnAttachStateChangeListener(pending.attachListener)
-    }
-
-    private fun findOwningContentView(view: View): Any? {
-        var current: View? = view
-        while (current != null) {
-            var clazz: Class<*>? = current.javaClass
-            while (clazz != null) {
-                if (clazz.name == CONTENT_VIEW_CLASS) return current
-                clazz = clazz.superclass
-            }
-            current = current.parent as? View
-        }
-        return null
-    }
-
     private fun commitVisibleSoftTarget(
         contentView: Any,
         target: View,
@@ -1020,7 +801,7 @@ object IslandBlurHook : BaseHook() {
         val background = backgroundField.get(content) as? View ?: return
         val drawableField = findField(background.javaClass, "drawable") ?: return
         if (!isActuallyVisible(target)) {
-            if (target.isAttachedToWindow) armVisibleSoftCommit(target, type, backgroundField, drawableField)
+            if (target.isAttachedToWindow) softCommits.armVisibleSoftCommit(target, type, backgroundField, drawableField)
             return
         }
         if (commitVisibleSoftTarget(content, target, type, backgroundField, drawableField)) {
@@ -1030,177 +811,6 @@ object IslandBlurHook : BaseHook() {
     }
 
     /** Restores the 2.4.8 visibility edge that was removed while retaining blur reuse. */
-    private fun hookContentVisibility(
-        module: XposedModule,
-        classLoader: ClassLoader,
-        stateField: java.lang.reflect.Field,
-        backgroundViewField: java.lang.reflect.Field,
-        outerDrawableField: java.lang.reflect.Field,
-    ) {
-        val controllerClass = runCatching {
-            Class.forName(CONTENT_VIEW_CONTROLLER_CLASS, false, classLoader)
-        }.getOrNull() ?: return
-        val currentIslandVisible = findMethod(controllerClass, "currentIslandVisible") ?: return
-        val getView = findMethod(controllerClass, "getView") ?: return
-        val contentClass = Class.forName(
-            "miui.systemui.dynamicisland.window.content.DynamicIslandContentView", false, classLoader,
-        )
-        val small = findMethod(contentClass, "getSmallIslandView")
-        val big = findMethod(contentClass, "getBigIslandView")
-        val expanded = findMethod(contentClass, "getExpandedView")
-        val isAnimating = findMethod(contentClass, "isAnimating")
-        fun concreteView(owner: Any, type: IslandType): View? = runCatching {
-            when (type) {
-                IslandType.SMALL -> small
-                IslandType.BIG -> big
-                IslandType.EXPAND -> expanded
-            }?.invoke(owner) as? View
-        }.getOrNull()
-        controllerClass.declaredMethods
-            .filter { method ->
-                method.name == "onViewAttached" &&
-                    method.parameterCount == 1 &&
-                    method.parameterTypes[0] == Boolean::class.javaPrimitiveType
-            }
-            .forEach { method ->
-                module.profiledHook("IslandBlurHook", method).intercept { chain ->
-                    val result = chain.proceed()
-                    if (chain.args.getOrNull(0) == false) {
-                        val contentView = runCatching { getView.invoke(chain.thisObject) }.getOrNull()
-                        finishNoContentCleanup(contentView, "no-content-detached")
-                        controllerVisibility.remove(chain.thisObject)
-                        controllerTargets.remove(chain.thisObject)
-                        pendingVisibilityChecks.remove(chain.thisObject)
-                    }
-                    result
-                }
-            }
-        controllerClass.declaredMethods
-            .filter { it.name == "onPreDraw" && it.parameterCount == 0 }
-            .forEach { method ->
-                module.profiledHook("IslandBlurHook", method).intercept { chain ->
-                    if (!configStore.anyMaterialEnabled && pendingNoContentCleanups.isEmpty() &&
-                        pendingSoftCommits.isEmpty() && outerBlurRegistry.isEmpty() && !tempHideRecoveryPending
-                    ) return@intercept chain.proceed()
-                    val result = chain.proceed()
-                    val controller = chain.thisObject
-                    val visible = runCatching {
-                        currentIslandVisible.invoke(controller) as? Boolean
-                    }.getOrNull()
-                    val previouslyVisible = if (visible != null) {
-                        controllerVisibility.put(controller, visible)
-                    } else {
-                        null
-                    }
-                    val contentView = runCatching { getView.invoke(controller) }.getOrNull()
-                    val stateType = contentView?.let { owner ->
-                        runCatching {
-                            IslandStateResolver.fromState(
-                                stateField.get(owner),
-                            )
-                        }.getOrNull() ?: contentLastTypes[owner]
-                    }
-                    val stateConcrete = if (contentView != null && stateType != null) {
-                        concreteView(contentView, stateType)
-                    } else {
-                        null
-                    }
-                    var type = stateType
-                    var concrete = stateConcrete
-                    var visibleConcrete = stateConcrete?.takeIf(::isActuallyVisible)
-                    if (visibleConcrete == null && contentView != null) {
-                        for (candidate in RENDER_ORDER) {
-                            if (candidate == stateType) continue
-                            val child = concreteView(contentView, candidate) ?: continue
-                            if (!isActuallyVisible(child)) continue
-                            type = candidate
-                            concrete = child
-                            visibleConcrete = child
-                            break
-                        }
-                    }
-                    val previousTarget = controllerTargets[controller]?.get()
-                    val targetChanged = visibleConcrete != null && previousTarget !== visibleConcrete
-                    if (targetChanged && visibleConcrete != null) {
-                        controllerTargets[controller] = WeakReference(visibleConcrete)
-                    }
-                    val noContent = contentView != null && pendingNoContentCleanups.containsKey(contentView)
-                    if (visible == false && noContent && !islandTempHidden && runCatching {
-                            isAnimating?.invoke(contentView) as? Boolean
-                        }.getOrNull() != true && pendingVisibilityChecks.size < 128 &&
-                        pendingVisibilityChecks.add(controller)
-                    ) {
-                        // Covers direct removal where Folme never starts and has no completion
-                        // callback. Allow two frames for a deferred Folme start before release.
-                        mainHandler.postDelayed({
-                            pendingVisibilityChecks.remove(controller)
-                            if (!pendingNoContentCleanups.containsKey(contentView)) return@postDelayed
-                            val visibleNow = runCatching {
-                                currentIslandVisible.invoke(controller) as? Boolean
-                            }.getOrNull()
-                            val animatingNow = runCatching {
-                                isAnimating?.invoke(contentView) as? Boolean
-                            }.getOrNull() == true
-                            if (visibleNow == false && !animatingNow && !islandTempHidden) {
-                                finishNoContentCleanup(contentView, "no-content-not-rendered")
-                            }
-                        }, 32L)
-                    }
-                    if (previouslyVisible != false && visible == false) {
-                        val backgroundView = runCatching {
-                            backgroundViewField.get(contentView) as? View
-                        }.getOrNull()
-                        if (backgroundView != null) {
-                            outerBlurRegistry.hideEdgeHighlight(backgroundView)
-                        }
-                        if (concrete != null && SoftGlassController.isManaged(concrete)) {
-                            if (islandTempHidden) {
-                                if (notificationPanelTempHide) {
-                                    SoftGlassController.pauseAfterDraw(concrete)
-                                } else {
-                                    SoftGlassController.pauseRendering(concrete)
-                                }
-                            } else {
-                                // SystemUI's own currentIslandVisible() is authoritative. A
-                                // sibling hidden by EXPAND must no longer submit a compact crop.
-                                SoftGlassController.retireAfterDraw(concrete)
-                            }
-                        }
-                    } else if (visible == true &&
-                        (previouslyVisible != true || tempHideRecoveryPending || targetChanged)
-                    ) {
-                        // This is the source pre-draw edge for both first appearance and temporary
-                        // hide recovery. Acquire before the frame instead of repairing afterwards.
-                        if (contentView != null && visibleConcrete != null && type != null && type == stateType &&
-                            materialForType(type).type == MaterialType.SOFT
-                        ) {
-                            commitVisibleSoftTarget(
-                                contentView,
-                                visibleConcrete,
-                                type,
-                                backgroundViewField,
-                                outerDrawableField,
-                            )
-                            tempHideRecoveryPending = false
-                        }
-                    }
-                    result
-                }
-            }
-    }
-
-    private fun isActuallyVisible(view: View): Boolean {
-        if (view.windowVisibility != View.VISIBLE) {
-            return false
-        }
-        var current: View? = view
-        while (current != null) {
-            if (current.visibility != View.VISIBLE || current.alpha <= 0.01f) return false
-            current = current.parent as? View
-        }
-        return true
-    }
-
     /** Keeps the shared outer drawable aligned with the settled logical state. */
     private fun synchronizeOuterVisual(
         contentView: Any?,
@@ -1347,17 +957,5 @@ object IslandBlurHook : BaseHook() {
         val stateField: java.lang.reflect.Field,
     )
 
-    private data class PendingSoftCommit(
-        val preDrawListener: ViewTreeObserver.OnPreDrawListener,
-        val attachListener: View.OnAttachStateChangeListener,
-        var observer: WeakReference<ViewTreeObserver>? = null,
-    )
-
-    private data class PendingNoContentCleanup(
-        val timeout: Runnable,
-        val stateField: java.lang.reflect.Field,
-        val backgroundViewField: java.lang.reflect.Field,
-        val outerDrawableField: java.lang.reflect.Field,
-    )
 
 }

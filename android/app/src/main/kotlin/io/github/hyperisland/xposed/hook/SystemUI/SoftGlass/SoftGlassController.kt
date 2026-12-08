@@ -2,12 +2,10 @@ package io.github.hyperisland.xposed.hook.SystemUI.SoftGlass
 
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.SystemUiReflection.findMethod
 import io.github.hyperisland.xposed.diagnostics.profiledHook
-import io.github.hyperisland.xposed.diagnostics.IslandPerformanceMonitor
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.lifecycle.IslandStateResolver
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.model.IslandType
 import io.github.hyperisland.xposed.hook.SystemUI.corner.CornerOutlineOverrides
 import io.github.hyperisland.xposed.hook.SystemUI.corner.IslandOfficialMaterialCornerHook
-import io.github.hyperisland.xposed.utils.WeakMemberCache
 import io.github.hyperisland.xposed.ConfigManager
 import io.github.hyperisland.xposed.hook.StatusBarTextColorHook
 import io.github.hyperisland.utils.SoftGlassSceneBrightnessConfig
@@ -15,7 +13,6 @@ import io.github.hyperisland.utils.SoftGlassSceneBrightnessConfig
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Outline
-import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.util.TypedValue
 import android.view.View
@@ -29,7 +26,6 @@ import io.github.hyperisland.xposed.logDebug
 import io.github.hyperisland.xposed.logWarn
 import io.github.libxposed.api.XposedModule
 import java.lang.reflect.Method
-import java.lang.reflect.Field
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -78,9 +74,6 @@ internal object SoftGlassController {
     )
     private val retirements = WeakHashMap<View, Retirement>()
     private val appliedWindowRadii = Collections.synchronizedMap(WeakHashMap<View, Int>())
-    private val samplingFields = WeakMemberCache<Field>(maxClasses = 32, maxMembers = 8) { type, name ->
-        runCatching { type.getDeclaredField(name).apply { isAccessible = true } }.getOrNull()
-    }
     private val retainedWindowBlurRoots = Collections.synchronizedSet(
         Collections.newSetFromMap(WeakHashMap<View, Boolean>()),
     )
@@ -750,38 +743,12 @@ internal object SoftGlassController {
             ?.config
     }
 
-    private fun samplingValue(root: View, name: String): Any? = runCatching {
-        findMethod(root.javaClass, name)?.invoke(root)
-    }.getOrNull()
 
-    private fun nativeSamplingState(root: View): Map<String, Any?> {
-        val owner = samplingValue(root, "getViewRootImpl") ?: return emptyMap()
-        fun read(name: String): Any? = runCatching { samplingFields.get(owner.javaClass, name)?.get(owner) }.getOrNull()
-        val rect = read("mDispRect") as? Rect
-        val texturePresent = samplingFields.get(owner.javaClass, "mSurTex")?.let { field ->
-            runCatching { field.get(owner) != null }.getOrNull()
-        }
-        return mapOf(
-            "requestedTextureWidth" to rect?.width(), "requestedTextureHeight" to rect?.height(),
-            "renderBlurUsed" to read("mMiBlurUsed"), "textureVisible" to read("mTextureVis"),
-            "sfState" to read("mLastSfState"), "texturePresent" to texturePresent,
-        )
-    }
-
-    /** Called on lifecycle edges and external blur activation, only while a report is recording. */
     fun recordSamplingState(reason: String, root: View? = null) {
-        if (IslandPerformanceMonitor.currentSession == null) return
-        val roots = if (root != null) listOf(root) else {
-            synchronized(renderingViews) { renderingViews.toList() }.mapNotNull(::findWindowView).distinct()
-        }
-        roots.forEach { target ->
-            IslandPerformanceMonitor.samplingEvent(
-                reason, target,
-                samplingValue(target, "getMiBackgroundBlurMode") as? Int,
-                samplingValue(target, "getMiBackgroundBlurRadius") as? Int,
-                samplingValue(target, "getPassWindowBlurEnabled") as? Boolean,
-                nativeSamplingState(target),
-            )
+        recordSoftGlassSamplingState(reason) {
+            if (root != null) listOf(root) else {
+                synchronized(renderingViews) { renderingViews.toList() }.mapNotNull(::findWindowView).distinct()
+            }
         }
     }
 
@@ -972,7 +939,7 @@ internal object SoftGlassController {
         config: SoftGlassConfig,
         write: (FloatArray) -> T,
     ): T {
-        val external = hyperLightSnapshot(config) ?: return write(customizeParams(source, config))
+        val external = hyperLightSnapshot(config) ?: return write(customizeParams(source, config, sceneReflectionLighten))
         // HyperLight offsets are relative to its own material. The island token has a
         // zero inner-bottom base, different tint channels and stronger background saturation.
         val params = external.tune(sceneReflectionLighten?.toFloat())
@@ -987,58 +954,5 @@ internal object SoftGlassController {
         1.1764706f, 3f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
     )
 
-    private fun customizeParams(source: FloatArray, config: SoftGlassConfig): FloatArray {
-        val params = source.clone()
-        fun scale(index: Int, configured: Double, divisor: Float = 100f) {
-            params[index] = scaleParam(params[index], configured, divisor)
-        }
-        // Match HyperLight's native light adjustment: original * (1 + value / 10).
-        scale(4, config.softLight, divisor = 10f)
-        params[5] = (1f + config.saturation.toFloat() / 100f).coerceIn(.5f, 1.5f)
-        scale(6, config.brightness)
-        scale(7, config.darker)
-        // BionicsToken.toBionicsParams: shapeEdgePx, shapeEdgePow, reflectionLighten.
-        scale(19, config.shapeEdgeWidth)
-        scale(20, config.shapeEdgePower)
-        scale(21, config.edgeThickness)
-        // Keep the signed result: -10 disables the edge's added light, below it subtracts
-        // light in the native shader without changing the flat interior's color processing.
-        scale(23, sceneReflectionLighten ?: config.reflectionLighten, divisor = 10f)
-        scale(24, config.reflection)
-        scale(28, config.directionalLightIntensity)
-        scale(32, config.refraction)
-        scale(33, config.backgroundSaturation)
-        scale(34, config.backgroundBrightness)
-        scale(35, config.burn)
-        applyHighlightSetting(params, config)
-        // Xiaomi's expanded token also mixes a fixed white inner layer through channels 15/16.
-        // Keeping it after clearing the RGB tint is what makes the island look opaque gray.
-        params[15] = 0f
-        params[16] = 0f
-        val tintAlpha = Color.alpha(config.tintColor) / 255f
-        if (tintAlpha > 0f) {
-            params[11] = Color.red(config.tintColor) / 255f
-            params[12] = Color.green(config.tintColor) / 255f
-            params[13] = Color.blue(config.tintColor) / 255f
-            params[14] = (tintAlpha * (1f + config.transparency.toFloat() / 100f))
-                .coerceIn(0f, 1f)
-        } else {
-            params[11] = 0f
-            params[12] = 0f
-            params[13] = 0f
-            params[14] = 0f
-        }
-        return params
-    }
-
-    private fun scaleParam(original: Float, configured: Double, divisor: Float): Float =
-        if (original == 0f) configured.toFloat() else original * (1f + configured.toFloat() / divisor)
-
-    private fun applyHighlightSetting(params: FloatArray, config: SoftGlassConfig) {
-        if (!config.highlight) {
-            params[24] = 0f
-            params[28] = 0f
-        }
-    }
 
 }

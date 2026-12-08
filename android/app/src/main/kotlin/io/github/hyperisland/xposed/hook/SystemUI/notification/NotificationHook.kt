@@ -2,19 +2,15 @@ package io.github.hyperisland.xposed.hook.SystemUI.notification
 
 import io.github.hyperisland.xposed.diagnostics.profiledHook
 
-import android.R
 import android.app.KeyguardManager
 import android.app.Notification
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import io.github.hyperisland.utils.getAppIcon
-import io.github.hyperisland.utils.resolveDynamicHighlightColor
 import io.github.hyperisland.xposed.ConfigManager
 import io.github.hyperisland.xposed.hook.BaseHook
 import io.github.hyperisland.xposed.hook.SystemUI.outline.IslandOuterGlowHook
@@ -723,29 +719,6 @@ object GenericProgressHook : BaseHook() {
             first.tag == second.tag
     }
 
-    private fun resolveHighlightColor(
-        context: Context,
-        iconMode: String,
-        notifIcon: Icon?,
-        largeIcon: Icon?,
-        appIconRaw: Icon?,
-        manualHighlightColor: String?,
-        dynamicMode: String,
-    ): String? {
-        val mode = dynamicMode.trim().lowercase()
-        if (mode != "on" && mode != "dark" && mode != "darker") {
-            return manualHighlightColor
-        }
-        val fallback = Icon.createWithResource(context, R.drawable.ic_dialog_info)
-        val iconForColor = when (iconMode) {
-            "notif_small" -> notifIcon ?: fallback
-            "notif_large" -> largeIcon ?: notifIcon ?: fallback
-            "app_icon" -> appIconRaw ?: fallback
-            else -> largeIcon ?: notifIcon ?: fallback
-        }
-
-        return iconForColor.resolveDynamicHighlightColor(context, mode) ?: manualHighlightColor
-    }
 
     private fun shouldRedactPrivateContentOnLockscreen(
         context: Context,
@@ -767,42 +740,6 @@ object GenericProgressHook : BaseHook() {
         return locked
     }
 
-    private fun isMediaNotification(notif: Notification, extras: Bundle): Boolean {
-        if (extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return true
-        val template = extras.getString(Notification.EXTRA_TEMPLATE) ?: return false
-        return template.contains("MediaStyle", ignoreCase = true)
-    }
-
-    private fun resolveNotificationActions(
-        context: Context,
-        pkg: String,
-        notif: Notification,
-    ): List<Notification.Action> {
-        val fallbackIntent = notif.contentIntent ?: createLaunchAppIntent(context, pkg)
-        return notif.actions?.take(2)?.map { action ->
-            if (action.hasRemoteInput() && fallbackIntent != null) {
-                Notification.Action.Builder(action.getIcon(), action.title, fallbackIntent).build()
-            } else {
-                action
-            }
-        } ?: emptyList()
-    }
-
-    private fun createLaunchAppIntent(context: Context, pkg: String): PendingIntent? {
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        } ?: return null
-        return PendingIntent.getActivity(
-            context,
-            pkg.hashCode(),
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
-
-    private fun Notification.Action.hasRemoteInput(): Boolean {
-        return remoteInputs?.isNotEmpty() == true
-    }
 
     private fun handleMediaNotification(
         pkg: String,

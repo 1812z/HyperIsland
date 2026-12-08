@@ -11,21 +11,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.os.UserManager
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.ViewOutlineProvider
 import android.util.TypedValue
 import android.view.Gravity
@@ -33,20 +25,14 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.VelocityTracker
-import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.EditText
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.view.inputmethod.InputMethodManager
 import io.github.hyperisland.R
 import io.github.hyperisland.xposed.ConfigManager
 import java.lang.reflect.Proxy
-import java.lang.reflect.Method
 import java.util.ArrayList
 import kotlin.math.roundToInt
 
@@ -72,26 +58,7 @@ internal class LockscreenWidgetPageView(context: Context) : FrameLayout(context)
     private val addButton: TextView
     private var deleteZone: TextView? = null
     private var deleteZoneDanger = false
-    private var picker: View? = null
     private var listening = false
-    private var pickerProviders: List<AppWidgetProviderInfo> = emptyList()
-    private val pickerRows = ArrayList<Pair<AppWidgetProviderInfo, View>>()
-    private var pickerList: LinearLayout? = null
-    private var pickerSearch: EditText? = null
-    private var pickerQuery = ""
-    private var pickerPackage: String? = null
-    private val pickerAppRows = ArrayList<View>()
-    private var imeWindowState: Pair<Int, Int>? = null
-    private var horizontalGesture = false
-    private var horizontalForwarded = false
-    private var verticalGesture = false
-    private var pageDownX = 0f
-    private var pageDownY = 0f
-    private var pageChildCancelled = false
-    private var touchInScroll = false
-    private var touchInSystemGesture = false
-    private var scrollDownY = 0f
-    private var pageVelocity: VelocityTracker? = null
     private var widgetDragActive = false
     private var pendingOrder: MutableList<WidgetCell>? = null
     private var pendingDragIndex = -1
@@ -110,6 +77,18 @@ internal class LockscreenWidgetPageView(context: Context) : FrameLayout(context)
     }
 
     private val density = resources.displayMetrics.density
+
+    private val widgetPicker = LockscreenWidgetPicker(
+        this, appWidgetManager, ::widgetsReady, ::addWidget, ::dp, ::isDarkMode,
+        ::primaryTextColor, ::secondaryTextColor, ::roundedBackground, ::circle,
+    )
+    private val gestures by lazy {
+        LockscreenWidgetGestures(
+            context, scroll, { widgetPicker.isVisible }, { widgetDragActive }, ::dp,
+            dispatchToChildren = { event -> super.dispatchTouchEvent(event) },
+            requestParentDisallowIntercept = { disallow -> super.requestDisallowInterceptTouchEvent(disallow) },
+        )
+    }
 
     init {
         applyPageBackground()
@@ -145,7 +124,7 @@ internal class LockscreenWidgetPageView(context: Context) : FrameLayout(context)
             gravity = Gravity.CENTER
             background = circle(Color.argb(46, 255, 255, 255))
             layoutParams = LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { marginEnd = dp(10f) }
-            setOnClickListener { showPicker() }
+            setOnClickListener { widgetPicker.showPicker() }
         }
         header.addView(title)
         header.addView(addButton)
@@ -237,168 +216,13 @@ internal class LockscreenWidgetPageView(context: Context) : FrameLayout(context)
         super.onDetachedFromWindow()
         restoreDragClipping()
         hideDeleteZone(immediate = true)
-        restoreImeWindow()
+        widgetPicker.restoreImeWindow()
         if (!listening) return
         listening = false
         runCatching { widgetHost.stopListening() }
         mainHandler.removeCallbacksAndMessages(null)
-        pageVelocity?.recycle()
-        pageVelocity = null
-        touchInScroll = false
-        touchInSystemGesture = false
-        horizontalGesture = false
-        horizontalForwarded = false
-        verticalGesture = false
+        gestures.onDetach()
     }
-
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (picker != null) {
-            // The picker is a modal surface. Lock the complete stream at DOWN so the
-            // keyguard pager cannot reclaim it when the finger crosses its gesture band.
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                super.requestDisallowInterceptTouchEvent(true)
-            }
-            val handled = super.dispatchTouchEvent(event)
-            if (event.actionMasked == MotionEvent.ACTION_UP ||
-                event.actionMasked == MotionEvent.ACTION_CANCEL
-            ) super.requestDisallowInterceptTouchEvent(false)
-            return handled
-        }
-        if (widgetDragActive) {
-            val handled = super.dispatchTouchEvent(event)
-            if (event.actionMasked == MotionEvent.ACTION_UP ||
-                event.actionMasked == MotionEvent.ACTION_CANCEL
-            ) resetPageGesture()
-            return handled
-        }
-        if (verticalGesture && event.actionMasked != MotionEvent.ACTION_UP &&
-            event.actionMasked != MotionEvent.ACTION_CANCEL
-        ) return sendToScroll(event)
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                pageDownX = event.rawX
-                pageDownY = event.rawY
-                horizontalGesture = false
-                verticalGesture = false
-                pageChildCancelled = false
-                // Classify gestures across the whole screen-backed page, including the header
-                // and widget cards. Only the bottom system-gesture inset is excluded.
-                // Leave the bottom gesture handle/nav strip to SystemUI. It must never start
-                // the nested ScrollView, otherwise the white handle becomes unresponsive.
-                touchInSystemGesture = event.rawY >= resources.displayMetrics.heightPixels - dp(80f)
-                touchInScroll = !touchInSystemGesture
-                if (touchInSystemGesture) {
-                    // Do not dispatch the DOWN into ScrollView/RemoteViews. Returning false
-                    // keeps the bottom edge gesture owned by the SystemUI root (the white
-                    // handle), while all other regions remain eligible for page scrolling.
-                    resetPageGesture()
-                    return false
-                }
-                val scrollPosition = IntArray(2).also(scroll::getLocationOnScreen)
-                scrollDownY = (event.rawY - scrollPosition[1])
-                    .coerceIn(1f, (scroll.height - 2).coerceAtLeast(1).toFloat())
-                pageVelocity?.recycle()
-                pageVelocity = VelocityTracker.obtain().also { it.addMovement(event) }
-                // Hold the full stream in the page until its direction is known. This prevents
-                // the shade/header interceptor from stealing vertical moves in the upper half.
-                // Horizontal confirmation below releases the parent for the stock pager.
-                super.requestDisallowInterceptTouchEvent(true)
-            }
-            MotionEvent.ACTION_MOVE -> {
-                pageVelocity?.addMovement(event)
-                if (horizontalGesture) {
-                    LockscreenWidgetPageHook.forwardHorizontal(event, pageDownX, pageDownY)
-                    // The stock helper is fed directly below; dispatching this same event
-                    // through the view tree would update the translation a second time and
-                    // produces visible flicker while the finger is moving.
-                    return true
-                }
-                if (!touchInScroll) return super.dispatchTouchEvent(event)
-                val dx = event.rawX - pageDownX
-                val dy = event.rawY - pageDownY
-                if (kotlin.math.hypot(dx, dy) > touchSlop()) {
-                    pageVelocity?.computeCurrentVelocity(1000)
-                    val vx = kotlin.math.abs(pageVelocity?.xVelocity ?: 0f)
-                    val vy = kotlin.math.abs(pageVelocity?.yVelocity ?: 0f)
-                    val vertical = kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.1f ||
-                        (vy > vx * 1.35f && kotlin.math.abs(dy) > touchSlop() / 2f)
-                    val horizontal = kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.1f ||
-                        (vx > vy * 1.35f && kotlin.math.abs(dx) > touchSlop() / 2f)
-                    if (vertical && !horizontal) {
-                        verticalGesture = true
-                        cancelDescendantTouch(event)
-                        super.requestDisallowInterceptTouchEvent(true)
-                        sendToScroll(event, start = true)
-                        return true
-                    }
-                    if (horizontal && !vertical) {
-                        horizontalGesture = true
-                        cancelDescendantTouch(event)
-                        // Keep the ancestor out of this stream. Horizontal events are forwarded
-                        // directly to KeyguardPanelViewInjector to avoid duplicate animation.
-                        super.requestDisallowInterceptTouchEvent(true)
-                        if (!horizontalForwarded) {
-                            val down = MotionEvent.obtain(event).apply {
-                                action = MotionEvent.ACTION_DOWN
-                                setLocation(pageDownX, pageDownY)
-                            }
-                            LockscreenWidgetPageHook.forwardHorizontal(down, pageDownX, pageDownY)
-                            down.recycle()
-                            horizontalForwarded = true
-                        }
-                        LockscreenWidgetPageHook.forwardHorizontal(event, pageDownX, pageDownY)
-                        // Keep forwarding the current event after releasing interception. The
-                        // parent can now take over on the next dispatch pass without losing the
-                        // first visible horizontal displacement.
-                        return true
-                    }
-                }
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val wasVertical = verticalGesture
-                val wasHorizontal = horizontalGesture
-                if (wasVertical) sendToScroll(event)
-                if (wasHorizontal && horizontalForwarded) {
-                    LockscreenWidgetPageHook.forwardHorizontal(event, pageDownX, pageDownY)
-                }
-                resetPageGesture()
-                if (wasVertical) return true
-                if (wasHorizontal) return true
-            }
-        }
-        return super.dispatchTouchEvent(event)
-    }
-
-    private fun resetPageGesture() {
-        horizontalGesture = false
-        verticalGesture = false
-        pageChildCancelled = false
-        touchInScroll = false
-        touchInSystemGesture = false
-        pageVelocity?.recycle()
-        pageVelocity = null
-        super.requestDisallowInterceptTouchEvent(false)
-    }
-
-    private fun sendToScroll(source: MotionEvent, start: Boolean = false): Boolean {
-        val position = IntArray(2).also(scroll::getLocationOnScreen)
-        if (start) {
-            val down = MotionEvent.obtain(source).apply {
-                action = MotionEvent.ACTION_DOWN
-                setLocation(pageDownX - position[0], scrollDownY)
-            }
-            scroll.onTouchEvent(down)
-            down.recycle()
-        }
-        val copy = MotionEvent.obtain(source).apply {
-            setLocation(source.rawX - position[0], scrollDownY + source.rawY - pageDownY)
-        }
-        scroll.onTouchEvent(copy)
-        copy.recycle()
-        return true
-    }
-
-    private fun touchSlop(): Float = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
     private fun allowDragOutsideViewport(cell: WidgetCell) {
         restoreDragClipping()
@@ -419,19 +243,12 @@ internal class LockscreenWidgetPageView(context: Context) : FrameLayout(context)
         dragClipStates.clear()
     }
 
-    private fun cancelDescendantTouch(source: MotionEvent) {
-        if (pageChildCancelled) return
-        pageChildCancelled = true
-        val cancel = MotionEvent.obtain(source)
-        cancel.action = MotionEvent.ACTION_CANCEL
-        super.dispatchTouchEvent(cancel)
-        cancel.recycle()
-    }
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean = gestures.dispatchTouchEvent(event)
 
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
         // A vertical scroll must stay inside this page; a horizontal swipe must remain visible
         // to the stock KeyguardMoveHelper; a long-press drag owns the stream until it ends.
-        if (widgetDragActive || verticalGesture) {
+        if (widgetDragActive || gestures.verticalGesture) {
             super.requestDisallowInterceptTouchEvent(true)
         } else {
             // RemoteViews may ask to keep the stream, but the page has not established a drag.
@@ -719,7 +536,7 @@ internal class LockscreenWidgetPageView(context: Context) : FrameLayout(context)
             val rowIndices = order.indices.filter { index ->
                 order[index] !== cell && slots[order[index]]?.second == targetRow
             }
-            if (rawY >= pageDownY) (rowIndices.maxOrNull() ?: target) + 1
+            if (rawY >= gestures.pageDownY) (rowIndices.maxOrNull() ?: target) + 1
             else rowIndices.minOrNull() ?: target
         } else {
             if (target > from) target + 1 else target
@@ -782,417 +599,6 @@ internal class LockscreenWidgetPageView(context: Context) : FrameLayout(context)
         }
     }
 
-    // ── Widget picker ─────────────────────────────────────────────────────────
-
-    private fun showPicker() {
-        if (picker != null || !widgetsReady()) return
-        val providers = runCatching { appWidgetManager.installedProviders }
-            .getOrDefault(emptyList())
-            .filter { it.provider != null }
-            .sortedBy { it.provider?.packageName.orEmpty() }
-        val overlay = buildPickerOverlay(providers)
-        picker = overlay
-        addView(overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        renderPickerRows()
-        pickerSearch?.let { search ->
-            search.requestFocus()
-            search.postDelayed({
-                prepareImeWindow(search)
-                val inputMethodManager = context.getSystemService(InputMethodManager::class.java)
-                inputMethodManager?.restartInput(search)
-                inputMethodManager?.showSoftInput(search, InputMethodManager.SHOW_IMPLICIT)
-            }, 320L)
-            search.setOnClickListener {
-                search.requestFocus()
-                search.postDelayed({
-                    prepareImeWindow(search)
-                    val inputMethodManager = context.getSystemService(InputMethodManager::class.java)
-                    inputMethodManager?.restartInput(search)
-                    inputMethodManager?.showSoftInput(search, InputMethodManager.SHOW_IMPLICIT)
-                }, 80L)
-            }
-        }
-    }
-
-    private fun prepareImeWindow(view: View) {
-        val root = view.rootView
-        view.requestFocus()
-        val params = root.layoutParams as? WindowManager.LayoutParams ?: return
-        val original = imeWindowState
-        if (original == null) {
-            imeWindowState = params.flags to params.softInputMode
-        }
-        // Numeric PIN keyguard keeps the shade window not-focusable. Clear both flags that
-        // prevent an IME target, then commit the change to WindowManager (mutating the copy
-        // returned by getLayoutParams() alone is not enough).
-        params.flags = params.flags and WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM.inv()
-        params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
-        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-            WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
-        runCatching {
-            context.getSystemService(WindowManager::class.java)?.updateViewLayout(root, params)
-        }
-    }
-
-    private fun dismissPicker() {
-        pickerSearch?.let { search ->
-            context.getSystemService(InputMethodManager::class.java)
-                ?.hideSoftInputFromWindow(search.windowToken, 0)
-        }
-        restoreImeWindow()
-        picker?.let(::removeView)
-        picker = null
-        pickerProviders = emptyList()
-        pickerRows.clear()
-        pickerList = null
-        pickerSearch = null
-        pickerQuery = ""
-        pickerPackage = null
-        pickerAppRows.clear()
-    }
-
-    private fun restoreImeWindow() {
-        val state = imeWindowState ?: return
-        val root = rootView
-        val params = root.layoutParams as? WindowManager.LayoutParams ?: run {
-            imeWindowState = null
-            return
-        }
-        params.flags = state.first
-        params.softInputMode = state.second
-        runCatching {
-            context.getSystemService(WindowManager::class.java)?.updateViewLayout(root, params)
-        }
-        imeWindowState = null
-    }
-
-    private fun buildPickerOverlay(providers: List<AppWidgetProviderInfo>): View {
-        val overlay = FrameLayout(context).apply {
-            background = GradientDrawable().apply {
-                setColor(if (isDarkMode()) DARK_PICKER_BACKGROUND else LIGHT_PICKER_BACKGROUND)
-                cornerRadii = floatArrayOf(
-                    0f, 0f,
-                    dp(26f).toFloat(), dp(26f).toFloat(),
-                    dp(26f).toFloat(), dp(26f).toFloat(),
-                    0f, 0f,
-                )
-            }
-            isClickable = true
-            isFocusable = true
-            isFocusableInTouchMode = true
-            descendantFocusability = FOCUS_AFTER_DESCENDANTS
-        }
-        val container = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-
-        val header = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            // The picker is attached below the status-bar area of the keyguard window.
-            // Keep a larger top inset so the title/buttons never sit under status icons.
-            setPadding(dp(16f), dp(52f), dp(16f), dp(10f))
-        }
-        val backButton = TextView(context).apply {
-            text = "‹"
-            contentDescription = "返回"
-            setTextColor(primaryTextColor())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
-            gravity = Gravity.CENTER
-            background = circle(Color.argb(46, 255, 255, 255))
-            layoutParams = LinearLayout.LayoutParams(dp(40f), dp(40f)).apply {
-                marginEnd = dp(12f)
-            }
-            setOnClickListener {
-                if (pickerPackage == null) {
-                    dismissPicker()
-                } else {
-                    pickerPackage = null
-                    pickerQuery = ""
-                    pickerSearch?.setText("")
-                    renderPickerRows()
-                    (picker?.findViewWithTag<View>("picker-title") as? TextView)?.text = PICKER_TITLE
-                }
-            }
-        }
-        val title = TextView(context).apply {
-            text = PICKER_TITLE
-            tag = "picker-title"
-            setTextColor(primaryTextColor())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val closeButton = TextView(context).apply {
-            text = "×"
-            contentDescription = "退出添加小组件"
-            setTextColor(primaryTextColor())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            gravity = Gravity.CENTER
-            background = circle(Color.argb(46, 255, 255, 255))
-            layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f))
-            setOnClickListener { dismissPicker() }
-        }
-        header.addView(backButton)
-        header.addView(title)
-        header.addView(closeButton)
-        container.addView(header)
-
-        val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        pickerList = list
-        pickerProviders = providers
-        pickerRows.clear()
-        pickerAppRows.clear()
-        val search = EditText(context).apply {
-            hint = PICKER_SEARCH_HINT
-            setTextColor(primaryTextColor())
-            setHintTextColor(secondaryTextColor())
-            setSingleLine(true)
-            isFocusable = true
-            isFocusableInTouchMode = true
-            showSoftInputOnFocus = true
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setPadding(dp(18f), 0, dp(18f), 0)
-            background = roundedBackground(
-                if (isDarkMode()) Color.argb(34, 255, 255, 255) else Color.argb(28, 0, 0, 0),
-                dp(18f).toFloat(),
-            )
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(46f),
-            ).apply { setMargins(dp(16f), 0, dp(16f), dp(12f)) }
-        }
-        pickerSearch = search
-        container.addView(search)
-        search.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                pickerQuery = s?.toString().orEmpty()
-                filterPickerRows(pickerQuery)
-            }
-            override fun afterTextChanged(s: Editable?) = Unit
-        })
-        val scroll = ScrollView(context).apply {
-            overScrollMode = View.OVER_SCROLL_NEVER
-            isVerticalScrollBarEnabled = false
-            isHorizontalScrollBarEnabled = false
-            addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        }
-        container.addView(
-            scroll,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
-        )
-        overlay.addView(
-            container,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
-        )
-        return overlay
-    }
-
-    /** Rebuilds the sheet body when switching between application and widget pages. */
-    private fun renderPickerRows() {
-        val list = pickerList ?: return
-        list.removeAllViews()
-        pickerRows.clear()
-        pickerAppRows.clear()
-        if (pickerPackage == null) {
-            pickerProviders.groupBy { it.provider?.packageName.orEmpty() }
-                .toSortedMap()
-                .forEach { (packageName, providers) ->
-                    val row = buildPickerAppRow(packageName, providers.size)
-                    pickerAppRows += row
-                    list.addView(row)
-                }
-            if (pickerProviders.isEmpty()) list.addView(pickerEmptyView())
-        } else {
-            val providers = pickerProviders.filter { it.provider?.packageName == pickerPackage }
-            providers.forEach { info ->
-                val row = buildPickerRow(info)
-                pickerRows += info to row
-                list.addView(row)
-            }
-            if (providers.isEmpty()) list.addView(pickerEmptyView())
-        }
-        filterPickerRows(pickerQuery)
-    }
-
-    private fun pickerEmptyView(): View = TextView(context).apply {
-        text = PICKER_EMPTY
-        setTextColor(secondaryTextColor())
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-        gravity = Gravity.CENTER
-        setPadding(dp(24f), dp(60f), dp(24f), dp(60f))
-    }
-
-    private fun pickerPackageLabel(packageName: String): String = runCatching {
-        context.packageManager.getApplicationLabel(
-            context.packageManager.getApplicationInfo(packageName, 0),
-        ).toString()
-    }.getOrDefault(packageName)
-
-    private fun buildPickerAppRow(packageName: String, count: Int): View {
-        val row = LinearLayout(context).apply {
-            tag = packageName
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18f), dp(10f), dp(18f), dp(10f))
-            isClickable = true
-            setOnClickListener {
-                pickerPackage = packageName
-                pickerSearch?.setText("")
-                renderPickerRows()
-                (picker?.findViewWithTag<View>("picker-title") as? TextView)?.text =
-                    pickerPackageLabel(packageName)
-            }
-        }
-        val icon = ImageView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(40f), dp(40f)).apply { marginEnd = dp(14f) }
-            runCatching {
-                setImageDrawable(context.packageManager.getApplicationIcon(packageName))
-            }
-        }
-        val labels = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-            addView(TextView(context).apply {
-                text = pickerPackageLabel(packageName)
-                setTextColor(primaryTextColor())
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            })
-            addView(TextView(context).apply {
-                text = "共 $count 个小组件"
-                setTextColor(secondaryTextColor())
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            })
-        }
-        row.addView(icon)
-        row.addView(labels)
-        row.addView(TextView(context).apply {
-            text = "›"
-            setTextColor(secondaryTextColor())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
-            gravity = Gravity.CENTER
-        })
-        return row
-    }
-
-    private fun filterPickerRows(query: String) {
-        val normalized = query.trim().lowercase()
-        if (pickerPackage == null) {
-            pickerAppRows.forEach { row ->
-                val packageName = row.tag?.toString().orEmpty()
-                row.visibility = if (
-                    normalized.isEmpty() ||
-                        pickerPackageLabel(packageName).lowercase().contains(normalized) ||
-                        packageName.lowercase().contains(normalized)
-                ) VISIBLE else GONE
-            }
-            return
-        }
-        pickerRows.forEach { (info, row) ->
-            row.visibility = if (matchesPickerQuery(info, normalized)) VISIBLE else GONE
-        }
-    }
-
-    private fun matchesPickerQuery(info: AppWidgetProviderInfo, query: String): Boolean {
-        val normalized = query.trim().lowercase()
-        if (normalized.isEmpty()) return true
-        val label = runCatching { info.loadLabel(context.packageManager).toString() }
-            .getOrDefault(info.provider?.packageName.orEmpty())
-        return label.lowercase().contains(normalized) ||
-            info.provider?.packageName.orEmpty().lowercase().contains(normalized)
-    }
-
-    private fun buildPickerRow(info: AppWidgetProviderInfo): View {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18f), dp(12f), dp(18f), dp(12f))
-            isClickable = true
-            setOnClickListener {
-                dismissPicker()
-                addWidget(info)
-            }
-        }
-        val heading = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val icon = ImageView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(36f), dp(36f)).apply { marginEnd = dp(14f) }
-            runCatching {
-                setImageDrawable(info.loadIcon(context, resources.displayMetrics.densityDpi))
-            }
-        }
-        val labels = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            addView(TextView(context).apply {
-                text = runCatching { info.loadLabel(context.packageManager).toString() }
-                    .getOrDefault(info.provider?.packageName.orEmpty())
-                setTextColor(primaryTextColor())
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            })
-            addView(TextView(context).apply {
-                text = "${info.minWidth} × ${info.minHeight}"
-                setTextColor(secondaryTextColor())
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            })
-        }
-        heading.addView(icon)
-        heading.addView(labels)
-        heading.addView(TextView(context).apply {
-            text = "›"
-            setTextColor(secondaryTextColor())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
-            gravity = Gravity.CENTER
-        })
-        row.addView(heading)
-
-        val preview = runCatching {
-            info.loadPreviewImage(context, resources.displayMetrics.densityDpi)
-        }.getOrNull()
-        val previewHeight = if (preview != null && preview.intrinsicWidth > 0 &&
-            preview.intrinsicHeight > 0
-        ) {
-            (resources.displayMetrics.widthPixels.toFloat() *
-                preview.intrinsicHeight / preview.intrinsicWidth)
-                .roundToInt().coerceIn(dp(120f), dp(220f))
-        } else {
-            dp(136f)
-        }
-        val previewCard = FrameLayout(context).apply {
-            background = roundedBackground(
-                if (isDarkMode()) Color.argb(34, 255, 255, 255)
-                else Color.argb(23, 0, 0, 0),
-                dp(18f).toFloat(),
-            )
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                previewHeight,
-            ).apply { topMargin = dp(12f) }
-            setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
-        }
-        if (preview != null) {
-            previewCard.addView(ImageView(context).apply {
-                setImageDrawable(preview)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                contentDescription = "小组件预览"
-            }, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            ))
-        } else {
-            previewCard.addView(TextView(context).apply {
-                text = "此小组件未提供预览"
-                setTextColor(secondaryTextColor())
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                gravity = Gravity.CENTER
-            }, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            ))
-        }
-        row.addView(previewCard)
-        return row
-    }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -1201,7 +607,7 @@ internal class LockscreenWidgetPageView(context: Context) : FrameLayout(context)
 
     internal fun acceptsPageGesture(): Boolean = widgetsReady()
 
-    internal fun isPickerVisible(): Boolean = picker != null
+    internal fun isPickerVisible(): Boolean = widgetPicker.isVisible
 
     private fun safeAppWidgetInfo(appWidgetId: Int): AppWidgetProviderInfo? {
         if (!widgetsReady()) return null
@@ -1312,7 +718,7 @@ internal class LockscreenWidgetPageView(context: Context) : FrameLayout(context)
         private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
         private val materialBackground = WidgetMaterialBackground { isDarkMode() }
         private val longPressRunnable = Runnable {
-            if (!isAttachedToWindow || longPressTriggered || horizontalGesture || gestureCancelled ||
+            if (!isAttachedToWindow || longPressTriggered || gestures.horizontalGesture || gestureCancelled ||
                 kotlin.math.hypot(lastRawX - downX, lastRawY - downY) > touchSlop
             ) return@Runnable
             LockscreenWidgetPageHook.clearWidgetClick()
@@ -1559,11 +965,6 @@ internal class LockscreenWidgetPageView(context: Context) : FrameLayout(context)
         const val PAGE_TAG = "hyperisland_lockscreen_widget_page"
         private const val KEY_TITLE = "pref_lockscreen_negative_page_title"
         private const val EMPTY_HINT = "还没有小组件\n点击右上角 + 添加"
-        private const val PICKER_TITLE = "添加小组件"
-        private const val PICKER_SEARCH_HINT = "搜索小组件"
-        private const val PICKER_EMPTY = "没有可添加的小组件"
-        private val DARK_PICKER_BACKGROUND = Color.argb(250, 12, 12, 16)
-        private val LIGHT_PICKER_BACKGROUND = Color.argb(250, 248, 248, 250)
     }
 
     private data class WidgetMetrics(
@@ -1572,112 +973,4 @@ internal class LockscreenWidgetPageView(context: Context) : FrameLayout(context)
         val spanX: Int,
         val spanY: Int,
     )
-}
-
-/** Best-effort bridge to HyperOS' widget blur and bloom APIs. */
-private object WidgetMaterialEffect {
-    private const val BLUR_RADIUS = 110
-    private const val BLUR_MODE = 1
-    private const val VIEW_BLUR_MODE = 1
-
-    // Same 12-value GlassBloom profile used by Personal Assistant for its widget scene.
-    private val bloomProfile = floatArrayOf(
-        36f, 2.2f, -0.4f, 0.6f, -0.8f, 1.6f, 0.8f, 1.4f,
-        0f, 1f, 0f, 0f,
-    )
-
-    private var methodsResolved = false
-    private var setPassWindowBlurEnabled: Method? = null
-    private var setMiBackgroundBlurMode: Method? = null
-    private var setMiBackgroundBlurRadius: Method? = null
-    private var setMiViewBlurMode: Method? = null
-    private var setGlassBloom: Method? = null
-    private var setMiViewMaterialType: Method? = null
-
-    @Synchronized
-    private fun resolveMethods() {
-        if (methodsResolved) return
-        methodsResolved = true
-        val viewClass = View::class.java
-        setPassWindowBlurEnabled = find(viewClass, "setPassWindowBlurEnabled", Boolean::class.javaPrimitiveType!!)
-        setMiBackgroundBlurMode = find(viewClass, "setMiBackgroundBlurMode", Int::class.javaPrimitiveType!!)
-        setMiBackgroundBlurRadius = find(viewClass, "setMiBackgroundBlurRadius", Int::class.javaPrimitiveType!!)
-        setMiViewBlurMode = find(viewClass, "setMiViewBlurMode", Int::class.javaPrimitiveType!!)
-        setGlassBloom = find(viewClass, "setGlassBloom", FloatArray::class.java)
-        setMiViewMaterialType = find(viewClass, "setMiViewMaterialType", Int::class.javaPrimitiveType!!)
-    }
-
-    fun apply(view: View?) {
-        if (view == null) return
-        resolveMethods()
-        invoke(setPassWindowBlurEnabled, view, true)
-        invoke(setMiBackgroundBlurMode, view, BLUR_MODE)
-        invoke(setMiBackgroundBlurRadius, view, BLUR_RADIUS)
-        invoke(setMiViewBlurMode, view, VIEW_BLUR_MODE)
-        invoke(setGlassBloom, view, bloomProfile)
-    }
-
-    fun clear(view: View?) {
-        if (view == null) return
-        resolveMethods()
-        invoke(setGlassBloom, view, FloatArray(12))
-        invoke(setMiViewBlurMode, view, 0)
-        invoke(setMiBackgroundBlurMode, view, 0)
-        invoke(setPassWindowBlurEnabled, view, false)
-    }
-
-    private fun find(clazz: Class<*>, name: String, vararg parameters: Class<*>): Method? =
-        runCatching {
-            clazz.getDeclaredMethod(name, *parameters).apply { isAccessible = true }
-        }.getOrNull()
-
-    private fun invoke(method: Method?, receiver: View, vararg args: Any?) {
-        if (method == null) return
-        runCatching { method.invoke(receiver, *args) }
-            .onFailure { /* Unsupported vendor API: leave the other material layers active. */ }
-    }
-}
-
-/** Opaque-enough fallback surface for providers that do not render HyperOS glass. */
-private class WidgetMaterialBackground(
-    private val darkMode: () -> Boolean,
-) : Drawable() {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rect = RectF()
-
-    override fun draw(canvas: Canvas) {
-        rect.set(bounds)
-        val radius = (bounds.height() * 0.12f).coerceAtLeast(18f)
-
-        paint.shader = null
-        paint.color = if (darkMode()) Color.rgb(26, 26, 26) else Color.rgb(245, 245, 245)
-        paint.style = Paint.Style.FILL
-        canvas.drawRoundRect(rect, radius, radius, paint)
-
-        if (darkMode()) {
-            paint.shader = LinearGradient(
-                0f,
-                bounds.top.toFloat(),
-                0f,
-                bounds.top + bounds.height() * 0.45f,
-                Color.argb(26, 255, 255, 255),
-                Color.TRANSPARENT,
-                Shader.TileMode.CLAMP,
-            )
-            canvas.drawRoundRect(rect, radius, radius, paint)
-            paint.shader = null
-        }
-    }
-
-    override fun setAlpha(alpha: Int) {
-        paint.alpha = alpha
-        invalidateSelf()
-    }
-
-    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
-        paint.colorFilter = colorFilter
-        invalidateSelf()
-    }
-
-    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
 }

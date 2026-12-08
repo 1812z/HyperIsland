@@ -3,41 +3,30 @@ package io.github.hyperisland.xposed.hook.SystemUI.BackGround
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.SystemUiReflection.findMethod
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.SystemUiReflection.findField
 import io.github.hyperisland.xposed.hook.SystemUI.IslandTransitionVisualHook
-import java.util.concurrent.Executors
 import android.os.Looper
-import android.os.SystemClock
 import android.os.Handler
-import android.content.Context
-import android.content.res.Resources
 import io.github.hyperisland.xposed.diagnostics.profiledHook
 
 import android.graphics.*
-import android.graphics.ImageDecoder
-import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
-import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import io.github.hyperisland.xposed.ConfigManager
 import io.github.hyperisland.xposed.hook.BaseHook
-import io.github.hyperisland.xposed.hook.IslandBackgroundFile
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.IslandBlurRuntime
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.MaskBlurCleanup
-import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.model.IslandType as BlurIslandType
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.model.MaterialType
 import io.github.hyperisland.xposed.hook.SystemUI.outline.IslandOutlineHook
 import io.github.hyperisland.xposed.hook.SystemUI.SoftGlass.SoftGlassController
 import io.github.hyperisland.xposed.utils.HookUtils
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
-import java.io.File
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.max
 
 /**
  * Hook 超级岛背景视图，替换默认背景 Drawable 为自定义图片或 GIF。
@@ -82,20 +71,10 @@ object IslandBackgroundHook : BaseHook() {
 
     private const val TAG = "HyperIsland[IslandBg]"
 
-    /** 配置 Key */
-    private const val KEY_SMALL_BG = "pref_island_bg_small_path"
-    private const val KEY_BIG_BG = "pref_island_bg_big_path"
-    private const val KEY_EXPAND_BG = "pref_island_bg_expand_path"
     private const val KEY_SMALL_BLUR_ENABLED = "pref_island_blur_small_enabled"
     private const val KEY_BIG_BLUR_ENABLED = "pref_island_blur_big_enabled"
     private const val KEY_EXPAND_BLUR_ENABLED = "pref_island_blur_expand_enabled"
 
-    /** island 类型枚举 */
-    private enum class IslandType(val blurType: BlurIslandType) {
-        SMALL(BlurIslandType.SMALL),
-        BIG(BlurIslandType.BIG),
-        EXPAND(BlurIslandType.EXPAND),
-    }
 
     /** Pre-resolved accessors used by animation hot paths. */
     private data class ManagedLayerAccess(
@@ -106,34 +85,16 @@ object IslandBackgroundHook : BaseHook() {
         val cleanup: MaskBlurCleanup,
     )
 
-    private data class FileStamp(val modified: Long, val length: Long)
-
-    private class BackgroundSource(val path: String) {
-        var stamp: FileStamp? = null
-        var nextProbeAt = 0L
-        var image: Bitmap? = null
-        var gif: File? = null
-    }
-
-    private class HostGif(val stroke: Int) {
-        var drawable: RoundedClippingAnimatedDrawable? = null
-    }
-
-    private val imageWorker = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val sources = mutableMapOf<IslandType, BackgroundSource>()
-    private val hostGifs = WeakHashMap<View, MutableMap<IslandType, HostGif>>()
-    private val pendingSourceTypes = mutableSetOf<IslandType>()
-    private var pendingGifCount = 0
     private val backgroundViews = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
     private val refreshImages = Runnable {
         synchronized(backgroundViews) { backgroundViews.keys.toList() }.forEach { view ->
             if (!view.isAttachedToWindow) return@forEach
-            val type = resolveTypeForBackgroundView(view) ?: return@forEach
+            val type = targets.resolveTypeForBackgroundView(view) ?: return@forEach
             if (usesSystemBackground(view, type.name)) {
                 restoreMediaOuterDrawable(view)
             } else if (!shouldOwnOuterDrawable(type)) {
-                restoreReplacedDrawable(view)
+                stockDrawables.restoreReplacedDrawable(view)
             } else {
                 restoreCustomBackground(view, type.name)
             }
@@ -170,29 +131,12 @@ object IslandBackgroundHook : BaseHook() {
     @Volatile
     private var lastIslandType: IslandType? = null
 
-    /** 缓存的纯黑 Bitmap（512x512），供无自定义背景的岛类型使用 */
-    @Volatile
-    private var cachedBlackBitmap: Bitmap? = null
 
     private val cachedBlurEnabled = ConcurrentHashMap<IslandType, Boolean>()
-    /** Retains the last drawable-owning state while OS4 animates through Hidden/Deleted. */
-    private val managedContentTypes = Collections.synchronizedMap(
-        WeakHashMap<Any, IslandType>()
-    )
-    private val suppressedSystemDrawables = Collections.synchronizedMap(
-        WeakHashMap<View, Drawable>()
-    )
-    private val replacedSystemDrawables = Collections.synchronizedMap(
-        WeakHashMap<View, ReplacedDrawable>()
-    )
     private val clearedSharedLayers = Collections.synchronizedSet(
         Collections.newSetFromMap(WeakHashMap<Any, Boolean>())
     )
-    private data class ReplacedDrawable(val stock: Drawable?, val custom: WeakReference<Drawable>)
 
-    /** 缓存圆角半径，运行时不会变 */
-    @Volatile
-    private var cachedCornerRadius: Float? = null
 
     // Hook closures retain their own binding. Registries must not pin plugin generations.
     private val maskCleanups = Collections.synchronizedMap(
@@ -202,11 +146,33 @@ object IslandBackgroundHook : BaseHook() {
     @Volatile
     private var hookModule: XposedModule? = null
 
+    private val stockDrawables = IslandStockDrawables()
+
+    internal fun rememberSuppressedSystemDrawable(view: View, drawable: Drawable) =
+        stockDrawables.rememberSuppressedSystemDrawable(view, drawable)
+
+    internal fun restoreMediaOuterDrawable(view: View) = stockDrawables.restoreMediaOuterDrawable(view)
+
+    internal fun restoreSuppressedSystemDrawable(view: View) =
+        stockDrawables.restoreSuppressedSystemDrawable(view)
+
+    private val targets = IslandBackgroundTargets { lastIslandType }
+    private val images = IslandBackgroundImages(
+        mainHandler,
+        isBlurEnabled = ::anyBlurEnabled,
+        onImageChanged = ::scheduleImageRefresh,
+        reportError = { module, message -> logError(module, message) },
+    )
+
+    private fun hasBgFileForType(type: IslandType): Boolean = images.hasBgFileForType(type, hookModule)
+
+    private fun anyCustomBgConfigured(): Boolean = images.anyCustomBgConfigured(hookModule)
+
     override fun getTag() = TAG
 
     override fun onInit(module: XposedModule, param: PackageLoadedParam) {
         hookModule = module
-        reloadBackgroundSources(module)
+        images.reloadBackgroundSources(module)
         hookDynamicClassLoaders(module)
     }
 
@@ -304,11 +270,10 @@ object IslandBackgroundHook : BaseHook() {
                 // ContentView.state field is updated. Its ThreadLocal is authoritative here;
                 // preferring the old field misclassifies DEFAULT EXPAND as the previous BIG/SOFT.
                 val type = getCurrentIslandType()
-                    ?: bgView?.let(::resolveTypeForBackgroundView)
+                    ?: bgView?.let(targets::resolveTypeForBackgroundView)
                 if (usesSystemBackground(bgView)) {
                     bgView?.let {
-                        suppressedSystemDrawables.remove(it)
-                        replacedSystemDrawables.remove(it)
+                        stockDrawables.forget(it)
                     }
                     return@intercept chain.proceed()
                 }
@@ -329,13 +294,12 @@ object IslandBackgroundHook : BaseHook() {
                     synchronized(backgroundViews) {
                         if (backgroundViews.size < 64) backgroundViews[bgView] = true
                     }
-                    suppressedSystemDrawables.remove(bgView)
-                    replacedSystemDrawables.remove(bgView)
+                    stockDrawables.forget(bgView)
                 }
 
                 if (type != null && shouldOwnOuterDrawable(type)) {
                     val customDrawable = bgView?.let {
-                        loadCustomDrawable(type, it, module, getStokeWidth(it, bgViewClass))
+                        images.loadCustomDrawable(type, it, module, getStokeWidth(it, bgViewClass))
                     }
 
                     if (customDrawable != null) {
@@ -348,8 +312,8 @@ object IslandBackgroundHook : BaseHook() {
                                 type == IslandType.EXPAND,
                                 type.name,
                             )
-                            rememberReplacedDrawable(bgView, chain.args.getOrNull(0) as? Drawable, renderDrawable)
-                            setWeakCallback(renderDrawable, bgView)
+                            stockDrawables.rememberReplacedDrawable(bgView, chain.args.getOrNull(0) as? Drawable, renderDrawable)
+                            stockDrawables.setWeakCallback(renderDrawable, bgView)
                             drawableField.set(chain.thisObject, renderDrawable)
                         } catch (e: Exception) {
                             logError(module, "Reflection set drawable failed: ${e.message}")
@@ -374,71 +338,12 @@ object IslandBackgroundHook : BaseHook() {
     internal fun usesSystemBackground(backgroundView: View?, typeName: String? = null): Boolean {
         if (MediaCardBackgroundPolicy.overrideEnabled()) return false
         val type = typeName ?: islandTypeHolder.get()?.name
-            ?: backgroundView?.let(::resolveTypeForBackgroundView)?.name
+            ?: backgroundView?.let(targets::resolveTypeForBackgroundView)?.name
         if (type != IslandType.EXPAND.name) return false
-        val owner = stateOwner.get() ?: (backgroundView as? ViewGroup)?.let(::findRealContentView)
+        val owner = stateOwner.get() ?: (backgroundView as? ViewGroup)?.let(targets::findRealContentView)
         return MediaCardBackgroundPolicy.usesSystemBackground(type, owner)
     }
 
-    private fun resolveTypeForBackgroundView(backgroundView: View): IslandType? {
-        val root = backgroundView as? ViewGroup ?: return null
-        val contentView = findRealContentView(root) ?: return null
-        val state = runCatching {
-            findMethod(contentView.javaClass, "getState")?.invoke(contentView)
-        }.getOrNull()
-        val resolvedState = resolveIslandType(
-            state?.javaClass?.simpleName.orEmpty(),
-            state?.javaClass?.name.orEmpty(),
-        )
-        val visibleType = if (resolvedState == null) {
-            sequenceOf(
-                IslandType.EXPAND to "getExpandedView",
-                IslandType.BIG to "getBigIslandView",
-                IslandType.SMALL to "getSmallIslandView",
-            ).firstOrNull { (_, getterName) ->
-                val child = runCatching {
-                    findMethod(contentView.javaClass, getterName)?.invoke(contentView) as? View
-                }.getOrNull()
-                child?.visibility == View.VISIBLE && child.alpha > 0f
-            }?.first
-        } else {
-            null
-        }
-        val currentType = resolvedState ?: visibleType
-        if (currentType != null) managedContentTypes[contentView] = currentType
-        return currentType ?: managedContentTypes[contentView]
-    }
-
-    private fun findRealContentView(root: ViewGroup): Any? {
-        val stack = ArrayDeque<ViewGroup>()
-        stack.add(root)
-        while (stack.isNotEmpty()) {
-            val group = stack.removeFirst()
-            for (index in 0 until group.childCount) {
-                val child = group.getChildAt(index)
-                if (child.javaClass.name ==
-                    "miui.systemui.dynamicisland.window.content.DynamicIslandContentView"
-                ) return child
-                if (child is ViewGroup) stack.add(child)
-            }
-        }
-        return null
-    }
-
-    /**
-     * 精准清除当前岛类型主视图的暗色遮罩。
-     *
-     * ★ 与旧版 clearChildBackgrounds 不同：只清除匹配当前类型的那一个主视图，
-     *   绝不触碰其他类型的视图。container 由 hookContainerScheduleUpdate 单独处理。
-     *
-     * View 层级：
-     *   DynamicIslandBackgroundView (bgView)
-     *     └── DynamicIslandContentView (contentView)
-     *          ├── smallIslandView  → 只在 type=SMALL 时清除
-     *          ├── bigIslandView    → 只在 type=BIG 时清除
-     *          ├── expandedView     → 只在 type=EXPAND 时清除
-     *          └── container        → 不在此处处理，由 hookContainerScheduleUpdate 处理
-     */
     private fun clearMaskForCurrentType(bgView: ViewGroup, currentType: IslandType) {
         // 遍历到 DynamicIslandContentView
         for (i in 0 until bgView.childCount) {
@@ -448,7 +353,7 @@ object IslandBackgroundHook : BaseHook() {
             // 遍历 contentView 的子 View，找匹配当前类型的那个
             for (j in 0 until contentView.childCount) {
                 val child = contentView.getChildAt(j)
-                val childType = getIslandTypeForView(child)
+                val childType = targets.getIslandTypeForView(child)
 
                 // ★ 只清除类型完全匹配的主视图，跳过 container 和不匹配的类型
                 if (childType == currentType) {
@@ -495,7 +400,7 @@ object IslandBackgroundHook : BaseHook() {
                 val stateName = state?.javaClass?.simpleName ?: ""
                 val stateFullName = state?.javaClass?.name ?: ""
 
-                val type = resolveIslandType(stateName, stateFullName)
+                val type = targets.resolveIslandType(stateName, stateFullName)
 
                 if (type != null) {
                     islandTypeHolder.set(type)
@@ -532,20 +437,6 @@ object IslandBackgroundHook : BaseHook() {
         }
     }
 
-    private fun resolveIslandType(simpleName: String, fullName: String): IslandType? {
-        return when (simpleName) {
-            "SmallIsland" -> IslandType.SMALL
-            "BigIsland", "ShowOnceBigIsland" -> IslandType.BIG
-            "Expanded", "AppExpanded", "MiniWindowExpanded",
-            "SubAppExpanded", "SubMiniWindowExpanded" -> IslandType.EXPAND
-            else -> when {
-                fullName.contains("SmallIsland") -> IslandType.SMALL
-                fullName.contains("BigIsland") -> IslandType.BIG
-                fullName.contains("Expanded") -> IslandType.EXPAND
-                else -> null
-            }
-        }
-    }
 
     /**
      * Hook DynamicIslandBackgroundView.alphaAnimation(float)。
@@ -587,36 +478,6 @@ object IslandBackgroundHook : BaseHook() {
         }
     }
 
-    /**
-     * 通过 View 的类名/资源名判断它属于哪个岛类型。
-     *
-     * 精确映射（来自 JADX DynamicIslandViewBinding）：
-     *   - DynamicIslandBigIslandView → BIG
-     *   - DynamicIslandExpandedView → EXPAND
-     *   - small_island_view (FrameLayout) → SMALL
-     *   - container → 跟随当前岛类型（lastIslandType）
-     *   - island_content → 无法确定，不处理
-     *   - 其他 → 无法确定，不处理
-     */
-    private fun getIslandTypeForView(view: View): IslandType? {
-        val className = view.javaClass.name
-        return when {
-            className.contains("BigIslandView") -> IslandType.BIG
-            className.contains("ExpandedView") -> IslandType.EXPAND
-            else -> {
-                val resName = try {
-                    view.resources?.getResourceEntryName(view.id) ?: ""
-                } catch (_: Exception) { "" }
-                when {
-                    resName.contains("small_island") -> IslandType.SMALL
-                    resName.contains("big_island") -> IslandType.BIG
-                    resName.contains("expanded") -> IslandType.EXPAND
-                    resName.contains("container") -> lastIslandType
-                    else -> null
-                }
-            }
-        }
-    }
 
     /**
      * 清除 View 的暗色遮罩：设置 background=null + blur mode=0 + 清除 blend colors。
@@ -653,33 +514,6 @@ object IslandBackgroundHook : BaseHook() {
         }.getOrNull()?.let(::clearMaskForView)
     }
 
-    internal fun rememberSuppressedSystemDrawable(backgroundView: View, drawable: Drawable) {
-        suppressedSystemDrawables[backgroundView] = drawable
-    }
-
-    private fun rememberReplacedDrawable(backgroundView: View, stock: Drawable?, custom: Drawable) {
-        val previous = replacedSystemDrawables[backgroundView]
-        val original = if (previous != null && previous.custom.get() === stock) previous.stock else stock
-        replacedSystemDrawables[backgroundView] = ReplacedDrawable(original, WeakReference(custom))
-    }
-
-    internal fun restoreMediaOuterDrawable(backgroundView: View) {
-        restoreSuppressedSystemDrawable(backgroundView)
-        restoreReplacedDrawable(backgroundView)
-    }
-
-    private fun restoreReplacedDrawable(backgroundView: View) {
-        val replacement = replacedSystemDrawables.remove(backgroundView) ?: return
-        val field = findField(backgroundView.javaClass, "drawable") ?: return
-        val custom = replacement.custom.get() ?: return
-        runCatching {
-            if (field.get(backgroundView) === custom) {
-                field.set(backgroundView, replacement.stock)
-                backgroundView.invalidate()
-            }
-        }
-    }
-
     internal fun restoreMediaSharedLayers(contentView: Any) {
         if (!clearedSharedLayers.remove(contentView)) return
         runCatching {
@@ -694,18 +528,6 @@ object IslandBackgroundHook : BaseHook() {
             if (clearedSharedLayers.size < 64) clearedSharedLayers.add(contentView)
         }
     }
-
-    /** Restores the exact stock drawable rejected while this shared instance belonged to SOFT. */
-    internal fun restoreSuppressedSystemDrawable(backgroundView: View) {
-        val drawable = suppressedSystemDrawables.remove(backgroundView) ?: return
-        val field = findField(backgroundView.javaClass, "drawable") ?: return
-        runCatching { field.set(backgroundView, drawable) }
-        runCatching {
-            findMethod(backgroundView.javaClass, "scheduleUpdate")?.invoke(backgroundView)
-        }
-        backgroundView.invalidate()
-    }
-
 
     /**
      * 禁用 blur 并清除 blend colors。
@@ -778,8 +600,8 @@ object IslandBackgroundHook : BaseHook() {
                 type == IslandType.EXPAND,
                 type.name,
             )
-            rememberReplacedDrawable(bgView, stockDrawable, renderDrawable)
-            setWeakCallback(renderDrawable, bgView)
+            stockDrawables.rememberReplacedDrawable(bgView, stockDrawable, renderDrawable)
+            stockDrawables.setWeakCallback(renderDrawable, bgView)
             drawableField.set(bgView, renderDrawable)
         } catch (e: Exception) {
             logError(module, "applyDrawable failed: ${e.message}")
@@ -810,7 +632,7 @@ object IslandBackgroundHook : BaseHook() {
         }
         if (usesSystemBackground(backgroundView, typeName)) return
         val module = hookModule ?: return
-        val drawable = loadCustomDrawable(
+        val drawable = images.loadCustomDrawable(
             type,
             backgroundView,
             module,
@@ -837,12 +659,12 @@ object IslandBackgroundHook : BaseHook() {
             else -> return null
         }
         val module = hookModule ?: return null
-        return loadCustomDrawable(type, view, module, allowBlurFallback = true)
+        return images.loadCustomDrawable(type, view, module, allowBlurFallback = true)
     }
 
+
     internal fun sameBackground(first: Drawable?, second: Drawable): Boolean =
-        first === second || first is RoundedClippingDrawable && second is RoundedClippingDrawable &&
-            first.matches(second)
+        images.sameBackground(first, second)
 
     internal fun updateStockOutline(
         backgroundView: Any?,
@@ -861,7 +683,7 @@ object IslandBackgroundHook : BaseHook() {
             type == IslandType.EXPAND,
             type.name,
         ) ?: return
-        setWeakCallback(updated, view)
+        stockDrawables.setWeakCallback(updated, view)
         runCatching { drawableField.set(view, updated) }
         view.invalidate()
     }
@@ -887,7 +709,7 @@ object IslandBackgroundHook : BaseHook() {
 
             module.profiledHook("IslandBackgroundHook", method).intercept { chain ->
                 val view = chain.args[0] as? View ?: return@intercept chain.proceed()
-                val viewType = getIslandTypeForView(view)
+                val viewType = targets.getIslandTypeForView(view)
                 if (MediaCardBackgroundPolicy.usesSystemBackground(viewType?.name, chain.thisObject)) {
                     return@intercept chain.proceed()
                 }
@@ -1029,17 +851,17 @@ object IslandBackgroundHook : BaseHook() {
     private fun clearManagedLayers(contentView: Any, access: ManagedLayerAccess) {
         val state = runCatching { access.stateMethod?.invoke(contentView) }.getOrNull()
             ?: runCatching { access.stateField?.get(contentView) }.getOrNull()
-        val resolvedType = resolveIslandType(
+        val resolvedType = targets.resolveIslandType(
             state?.javaClass?.simpleName.orEmpty(),
             state?.javaClass?.name.orEmpty(),
         )
         if (resolvedType != null) {
-            managedContentTypes[contentView] = resolvedType
+            targets.managedContentTypes[contentView] = resolvedType
         }
         // Hidden/Deleted are animation states, not proof that drawing has stopped. OS4 keeps
         // shrinking the previous island after entering them, so continue clearing the masks for
         // that previous SMALL/BIG/EXPAND type until the View instance is discarded.
-        val type = resolvedType ?: managedContentTypes[contentView] ?: return
+        val type = resolvedType ?: targets.managedContentTypes[contentView] ?: return
         if (MediaCardBackgroundPolicy.usesSystemBackground(type.name, contentView) ||
             !shouldClearSharedMask(type)
         ) return
@@ -1084,11 +906,6 @@ object IslandBackgroundHook : BaseHook() {
         return ManagedLayerAccess(stateMethod, stateField, containerMethod, maskMethod, bindMaskCleanup(contentViewClass))
     }
 
-    @Synchronized
-    private fun hasBgFileForType(type: IslandType): Boolean {
-        hookModule?.let { scheduleSourceDecode(type, it) }
-        return sources[type]?.let { it.image != null || it.gif != null } == true
-    }
 
     private fun shouldClearMaskForType(type: IslandType): Boolean {
         return hasBgFileForType(type) ||
@@ -1129,19 +946,8 @@ object IslandBackgroundHook : BaseHook() {
         if (!isSystemSoftGlass(type)) return true
         val root = contentView as? View ?: return false
         if (SoftGlassController.hasManagedDescendant(root)) return true
-        val backgroundView = findBackgroundAncestor(root) ?: return false
+        val backgroundView = targets.findBackgroundAncestor(root) ?: return false
         return IslandBlurRuntime.outerBlurRegistry.hasActiveVisual(backgroundView)
-    }
-
-    private fun findBackgroundAncestor(start: View): View? {
-        var current: View? = start
-        while (current != null) {
-            if (current.javaClass.name ==
-                "miui.systemui.dynamicisland.DynamicIslandBackgroundView"
-            ) return current
-            current = current.parent as? View
-        }
-        return null
     }
 
     private fun isBlurEnabledForType(type: IslandType): Boolean {
@@ -1168,430 +974,10 @@ object IslandBackgroundHook : BaseHook() {
     private fun getStokeWidth(bgView: View, bgViewClass: Class<*>): Int =
         runCatching { findField(bgViewClass, "stokeWidth")?.getInt(bgView) }.getOrNull() ?: 0
 
-    @Synchronized
-    private fun reloadBackgroundSources(module: XposedModule) {
-        var changed = false
-        for (type in IslandType.entries) {
-            val path = ConfigManager.getString(when (type) {
-                IslandType.SMALL -> KEY_SMALL_BG
-                IslandType.BIG -> KEY_BIG_BG
-                IslandType.EXPAND -> KEY_EXPAND_BG
-            })
-            if (path == sources[type]?.path.orEmpty()) continue
-            changed = true
-            clearGifType(type)
-            if (path.isBlank()) sources.remove(type) else sources[type] = BackgroundSource(path)
-            scheduleSourceDecode(type, module)
-        }
-        if (changed) scheduleImageRefresh()
-    }
-
-    @Synchronized
-    private fun scheduleSourceDecode(type: IslandType, module: XposedModule) {
-        val source = sources[type] ?: return
-        val now = SystemClock.elapsedRealtime()
-        if (now < source.nextProbeAt || !pendingSourceTypes.add(type)) return
-        source.nextProbeAt = now + 1_000L
-        val previous = source.stamp
-        imageWorker.execute {
-            val file = IslandBackgroundFile.resolve(source.path)
-            val stamp = file?.let { FileStamp(it.lastModified(), it.length()) }
-            val gif = file?.takeIf { it.extension.equals("gif", ignoreCase = true) }
-            val image = if (stamp != previous && gif == null && file != null) decodeFile(file, module) else null
-            synchronized(this) {
-                pendingSourceTypes.remove(type)
-                if (sources[type] !== source) {
-                    scheduleSourceDecode(type, module)
-                } else if (stamp != previous && (file == null || gif != null || image != null)) {
-                    clearGifType(type)
-                    source.stamp = stamp
-                    source.gif = gif
-                    source.image = image
-                    scheduleImageRefresh()
-                }
-            }
-        }
-    }
-
-    private fun clearGifType(type: IslandType) {
-        hostGifs.values.forEach { entries ->
-            val old = entries.remove(type)?.drawable
-            if (old != null) mainHandler.post { old.stop() }
-        }
-    }
-
-    @Synchronized
-    private fun loadCustomDrawable(
-        type: IslandType,
-        view: View,
-        module: XposedModule,
-        stokeWidth: Int = 0,
-        allowBlurFallback: Boolean = false,
-    ): Drawable? {
-        scheduleSourceDecode(type, module)
-        val source = sources[type]
-        source?.image?.let { return RoundedClippingDrawable(it, getCornerRadius(view.context), stokeWidth) }
-        val file = source?.gif
-        if (file != null) {
-            val gif = getHostGif(type, view, file, module, stokeWidth)
-            if (gif != null) return gif
-        }
-        if (anyCustomBgConfigured() || allowBlurFallback && anyBlurEnabled()) {
-            return loadBlackDrawable(view.context, module, stokeWidth)
-        }
-        return null
-    }
-
-    private val gifHostLifecycle = object : View.OnAttachStateChangeListener {
-        override fun onViewAttachedToWindow(view: View) = Unit
-
-        override fun onViewDetachedFromWindow(view: View) {
-            view.removeOnAttachStateChangeListener(this)
-            synchronized(IslandBackgroundHook) {
-                hostGifs.remove(view)?.values?.forEach { it.drawable?.stop() }
-            }
-        }
-    }
-
-    private fun getHostGif(
-        type: IslandType,
-        view: View,
-        file: File,
-        module: XposedModule,
-        stokeWidth: Int,
-    ): RoundedClippingAnimatedDrawable? {
-        val entries = hostGifs[view]
-        entries?.get(type)?.takeIf { it.stroke == stokeWidth }?.let { return it.drawable }
-        if (pendingGifCount >= 16 || entries == null && hostGifs.size >= 32) return null
-        val request = HostGif(stokeWidth)
-        val host = entries ?: mutableMapOf<IslandType, HostGif>().also {
-            hostGifs[view] = it
-            view.addOnAttachStateChangeListener(gifHostLifecycle)
-        }
-        host.put(type, request)?.drawable?.stop()
-        pendingGifCount++
-        val viewRef = WeakReference(view)
-        val radius = getCornerRadius(view.context)
-        imageWorker.execute {
-            val result = if (viewRef.get() == null) null else decodeAnimatedGif(file, module, radius, stokeWidth)
-            mainHandler.post {
-                synchronized(this) {
-                    pendingGifCount--
-                    if (viewRef.get()?.let { hostGifs[it]?.get(type) } === request) {
-                        request.drawable = result
-                        if (result != null) scheduleImageRefresh()
-                    }
-                }
-            }
-        }
-        return null
-    }
-
-    private fun anyCustomBgConfigured(): Boolean = IslandType.entries.any(::hasBgFileForType)
-
-    /**
-     * 加载纯黑背景 Drawable（512x512 Bitmap + RoundedClippingDrawable）。
-     * ★ 用于没有自定义背景的岛类型，避免 container 清空后变透明。
-     * ★ Bitmap 缓存复用，每次创建新的 Drawable 实例（Drawable 不可跨 View 共享）。
-     */
-    private fun loadBlackDrawable(
-        context: Context?,
-        module: XposedModule,
-        stokeWidth: Int = 0
-    ): Drawable? {
-        val bitmap = getOrCreateBlackBitmap(module) ?: return null
-        val cornerRadius = getCornerRadius(context)
-        return RoundedClippingDrawable(bitmap, cornerRadius, stokeWidth)
-    }
-
-    /**
-     * 获取或创建缓存的纯黑 Bitmap（512x512 ARGB_8888）。
-     */
-    private fun getOrCreateBlackBitmap(module: XposedModule): Bitmap? {
-        cachedBlackBitmap?.let { if (!it.isRecycled) return it }
-        synchronized(this) {
-            cachedBlackBitmap?.let { if (!it.isRecycled) return it }
-            return try {
-                val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
-                bitmap.eraseColor(Color.BLACK)
-                cachedBlackBitmap = bitmap
-                bitmap
-            } catch (e: Exception) {
-                logError(module, "Failed to create black bitmap: ${e.message}")
-                null
-            }
-        }
-    }
-
-
-    /**
-     * 解码背景文件为圆角裁剪 Drawable。
-     */
-    private fun decodeFile(file: File, module: XposedModule): Bitmap? {
-        return try {
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.absolutePath, options)
-            val srcW = options.outWidth
-            val srcH = options.outHeight
-            if (srcW <= 0 || srcH <= 0) return null
-
-            val displayMetrics = Resources.getSystem().displayMetrics
-            val maxTargetSize = TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, 200f, displayMetrics
-            ).toInt().coerceAtLeast(512)
-
-            val sampleSize = calculateInSampleSize(srcW, srcH, maxTargetSize, maxTargetSize)
-            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-            BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
-        } catch (e: Exception) {
-            logError(module, "Failed to decode background: ${e.message}")
-            null
-        }
-    }
-
-    private fun decodeAnimatedGif(
-        file: File,
-        module: XposedModule,
-        cornerRadius: Float,
-        stokeWidth: Int,
-    ): RoundedClippingAnimatedDrawable? {
-        return try {
-            val source = ImageDecoder.createSource(file)
-            var gifWidth = 0
-            var gifHeight = 0
-            val drawable = ImageDecoder.decodeDrawable(source) { decoder, info, _ ->
-                val size = info.size
-                gifWidth = size.width
-                gifHeight = size.height
-                val displayMetrics = Resources.getSystem().displayMetrics
-                val maxTargetSize = TypedValue.applyDimension(
-                    TypedValue.COMPLEX_UNIT_DIP, 200f, displayMetrics
-                ).toInt().coerceAtLeast(512)
-                val largest = maxOf(gifWidth, gifHeight)
-                if (largest > maxTargetSize) {
-                    val scale = maxTargetSize.toFloat() / largest
-                    gifWidth = (gifWidth * scale).toInt().coerceAtLeast(1)
-                    gifHeight = (gifHeight * scale).toInt().coerceAtLeast(1)
-                    decoder.setTargetSize(gifWidth, gifHeight)
-                }
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            }
-            RoundedClippingAnimatedDrawable(drawable, gifWidth, gifHeight, cornerRadius, stokeWidth)
-        } catch (e: Exception) {
-            logError(module, "Failed to decode GIF background: ${e.message}")
-            null
-        }
-    }
-
-    /**
-     * 获取圆角半径。
-     * ★ 结果缓存，运行时圆角不会变，避免每次都做资源查找。
-     */
-    private fun getCornerRadius(context: Context?): Float {
-        cachedCornerRadius?.let { return it }
-        val radius = computeCornerRadius(context)
-        cachedCornerRadius = radius
-        return radius
-    }
-
-    private fun computeCornerRadius(context: Context?): Float {
-        if (context != null) {
-            try {
-                val res = context.resources
-                val dimenId = res.getIdentifier("island_radius", "dimen", "com.android.systemui")
-                if (dimenId > 0) {
-                    val radius = res.getDimension(dimenId)
-                    if (radius > 0f) return radius
-                }
-            } catch (_: Exception) {}
-        }
-        return TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP, 30f,
-            Resources.getSystem().displayMetrics
-        )
-    }
-
-    private fun calculateInSampleSize(srcW: Int, srcH: Int, dstW: Int, dstH: Int): Int {
-        var inSampleSize = 1
-        while (maxOf(srcW / inSampleSize, srcH / inSampleSize) > maxOf(dstW, dstH)) {
-            inSampleSize *= 2
-        }
-        return inSampleSize
-    }
-
-    private fun setWeakCallback(drawable: Drawable, view: View) {
-        drawable.callback = WeakDrawableCallback(view)
-    }
-
-    private class WeakDrawableCallback(view: View) : Drawable.Callback {
-        private val view = WeakReference(view)
-
-        override fun invalidateDrawable(who: Drawable) {
-            view.get()?.invalidateDrawable(who)
-        }
-
-        override fun scheduleDrawable(who: Drawable, what: Runnable, `when`: Long) {
-            view.get()?.scheduleDrawable(who, what, `when`)
-        }
-
-        override fun unscheduleDrawable(who: Drawable, what: Runnable) {
-            view.get()?.unscheduleDrawable(who, what)
-        }
-    }
-
     override fun onConfigChanged() {
         cachedBlurEnabled.clear()
-        managedContentTypes.clear()
-        cachedCornerRadius = null
-        hookModule?.let(::reloadBackgroundSources)
+        targets.managedContentTypes.clear()
+        images.onConfigChanged(hookModule)
     }
 
-    /**
-     * 圆角裁剪 Drawable 包装器。
-     */
-    private class RoundedClippingDrawable(
-        val bitmap: Bitmap,
-        private val cornerRadius: Float,
-        private val stokeWidth: Int = 0
-    ) : Drawable() {
-
-        fun matches(other: RoundedClippingDrawable): Boolean =
-            bitmap === other.bitmap && cornerRadius == other.cornerRadius && stokeWidth == other.stokeWidth
-
-        private val clipPath = Path()
-        private val rect = RectF()
-        private val srcRect = Rect()
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            isFilterBitmap = true
-        }
-
-        override fun draw(canvas: Canvas) {
-            val bounds = getBounds()
-            if (bounds.isEmpty || bitmap.isRecycled) return
-
-            // SystemUI expands DynamicIslandBackgroundView's drawable bounds by stokeWidth,
-            // while the content outline and glow aperture keep using the unexpanded island rect.
-            val inset = stokeWidth.coerceAtLeast(0).toFloat()
-            rect.set(
-                bounds.left + inset,
-                bounds.top + inset,
-                bounds.right - inset,
-                bounds.bottom - inset,
-            )
-            if (rect.isEmpty) return
-
-            clipPath.reset()
-            clipPath.addRoundRect(rect, cornerRadius, cornerRadius, Path.Direction.CW)
-
-            val scale = max(
-                rect.width() / bitmap.width.toFloat(),
-                rect.height() / bitmap.height.toFloat()
-            )
-            val srcWidth = (rect.width() / scale).coerceAtMost(bitmap.width.toFloat())
-            val srcHeight = (rect.height() / scale).coerceAtMost(bitmap.height.toFloat())
-            val srcLeft = ((bitmap.width - srcWidth) / 2f).toInt().coerceAtLeast(0)
-            val srcTop = ((bitmap.height - srcHeight) / 2f).toInt().coerceAtLeast(0)
-            val srcRight = (srcLeft + srcWidth.toInt()).coerceAtMost(bitmap.width)
-            val srcBottom = (srcTop + srcHeight.toInt()).coerceAtMost(bitmap.height)
-            srcRect.set(srcLeft, srcTop, srcRight, srcBottom)
-
-            val save = canvas.save()
-            canvas.clipPath(clipPath)
-            canvas.drawBitmap(bitmap, srcRect, rect, paint)
-            canvas.restoreToCount(save)
-        }
-
-        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-        override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
-        override fun getIntrinsicWidth(): Int = bitmap.width
-        override fun getIntrinsicHeight(): Int = bitmap.height
-    }
-
-    /**
-     * 圆角裁剪 AnimatedImageDrawable 包装器，用于 GIF 背景。
-     */
-    private class RoundedClippingAnimatedDrawable(
-        private val child: Drawable,
-        private val sourceWidth: Int,
-        private val sourceHeight: Int,
-        private val cornerRadius: Float,
-        private val stokeWidth: Int = 0
-    ) : Drawable(), Drawable.Callback {
-
-        private val clipPath = Path()
-        private val rect = RectF()
-        private val childRect = Rect()
-
-        init {
-            child.callback = this
-        }
-
-        fun stop() {
-            if (child is AnimatedImageDrawable) child.stop()
-        }
-
-        private fun start() {
-            if (child is AnimatedImageDrawable && !child.isRunning) {
-                child.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                child.start()
-            }
-        }
-
-        override fun draw(canvas: Canvas) {
-            val bounds = getBounds()
-            if (bounds.isEmpty) return
-            start()
-
-            val inset = stokeWidth.coerceAtLeast(0).toFloat()
-            rect.set(
-                bounds.left + inset,
-                bounds.top + inset,
-                bounds.right - inset,
-                bounds.bottom - inset,
-            )
-            if (rect.isEmpty) return
-
-            clipPath.reset()
-            clipPath.addRoundRect(rect, cornerRadius, cornerRadius, Path.Direction.CW)
-
-            val save = canvas.save()
-            canvas.clipPath(clipPath)
-
-            val imageW = if (sourceWidth > 0) sourceWidth else child.intrinsicWidth
-            val imageH = if (sourceHeight > 0) sourceHeight else child.intrinsicHeight
-            if (imageW > 0 && imageH > 0) {
-                val scale = max(
-                    rect.width() / imageW.toFloat(),
-                    rect.height() / imageH.toFloat()
-                )
-                val drawW = imageW * scale
-                val drawH = imageH * scale
-                val left = rect.left + (rect.width() - drawW) / 2f
-                val top = rect.top + (rect.height() - drawH) / 2f
-
-                canvas.translate(left, top)
-                canvas.scale(scale, scale)
-                childRect.set(0, 0, imageW, imageH)
-            } else {
-                childRect.set(rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt())
-            }
-            child.bounds = childRect
-            child.draw(canvas)
-            canvas.restoreToCount(save)
-        }
-
-        override fun setAlpha(alpha: Int) { child.alpha = alpha }
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-        override fun setColorFilter(colorFilter: ColorFilter?) { child.colorFilter = colorFilter }
-        override fun getIntrinsicWidth(): Int = if (sourceWidth > 0) sourceWidth else child.intrinsicWidth
-        override fun getIntrinsicHeight(): Int = if (sourceHeight > 0) sourceHeight else child.intrinsicHeight
-        override fun invalidateDrawable(who: Drawable) { invalidateSelf() }
-        override fun scheduleDrawable(who: Drawable, what: Runnable, `when`: Long) {
-            scheduleSelf(what, `when`)
-        }
-        override fun unscheduleDrawable(who: Drawable, what: Runnable) {
-            unscheduleSelf(what)
-        }
-    }
 }

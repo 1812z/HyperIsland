@@ -1,14 +1,10 @@
 package io.github.hyperisland.xposed.hook.SystemUI.outline
 
-import android.app.Notification
 import io.github.hyperisland.xposed.diagnostics.profiledHook
 
-import android.graphics.Color
 import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import android.view.View
-import io.github.hyperisland.utils.getAppIcon
-import io.github.hyperisland.utils.resolveDynamicHighlightColor
 import io.github.hyperisland.xposed.ConfigManager
 import io.github.hyperisland.xposed.hook.BaseHook
 import io.github.hyperisland.xposed.hook.SystemUI.corner.IslandCornerHook
@@ -16,9 +12,7 @@ import io.github.hyperisland.xposed.utils.HookUtils
 import io.github.hyperisland.xposed.utils.WeakMemberCache
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
-import java.lang.reflect.Field
 import java.lang.reflect.Method
-import java.lang.reflect.Modifier
 import java.util.WeakHashMap
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -26,11 +20,6 @@ import java.util.concurrent.ConcurrentHashMap
 object IslandOuterGlowHook : BaseHook() {
 
     private const val TAG = "HyperIsland[IslandOuterGlow]"
-    private const val OWNER_KEY = "hyperisland.owner"
-    private const val OWNER_VALUE = "io.github.hyperisland"
-    private const val BIG_EFFECT_KEY = "miui.bigIsland.effect.src"
-    private const val EFFECT_KEY = "miui.effect.src"
-    private const val EFFECT_VALUE = "outer_glow"
 
     private const val FEATURE_CONFIG_CLASS = "miui.systemui.dynamicisland.DynamicFeatureConfig"
     private const val ANIMATION_CONTROLLER_CLASS = "miui.systemui.dynamicisland.anim.DynamicIslandAnimationController"
@@ -38,44 +27,12 @@ object IslandOuterGlowHook : BaseHook() {
     private const val FOCUS_CONTROLLER_CLASS = "miui.systemui.notification.focus.FocusNotificationController"
     private const val AVOID_BURN_IN_HELPER_CLASS = "miui.systemui.dynamicisland.display.AvoidScreenBurnInHelper"
     private const val ABS_SHADER_CLASS = "com.mi.widget.core.AbsShader"
-    private const val LIGHT_BG_SHADER_FIELD = "U_LIGHT_COLORS"
     private const val DEFAULT_TEXTURE_BASE_COLOR = "vec3 currentColor = vec3(0.0, 0.5884, 1.0);"
     private const val BIG_VIEW_MARKER = "DynamicIslandBigIslandView"
     private const val EXPANDED_VIEW_MARKER = "DynamicIslandExpandedView"
-    private const val LIGHT_COLOR_ARRAY_SIZE = 33
     private const val RECENT_TTL_MS = 2500L
     private const val MAX_RUNNING_GLOW_VIEWS = 128
 
-    private const val GLOW_MODE_AUTO = 0
-    private const val GLOW_MODE_STATUS = 1
-    private const val GLOW_MODE_EXPAND = 2
-
-    private data class GlowConfig(
-        val effectEnabled: Boolean,
-        val colorArgb: Int?,
-    )
-
-    private data class OwnedGlowTarget(
-        val pkg: String,
-        val channelId: String,
-        val mode: Int,
-        val focusGlowEnabled: Boolean,
-        val islandGlowEnabled: Boolean,
-        val focusOutEffectColor: String?,
-        val islandOuterGlowColor: String?,
-        val forcedGlobal: Boolean = false,
-        val createdAt: Long,
-    )
-
-    private data class MediaGlowRequest(
-        val pkg: String,
-        val notificationKey: String?,
-        val islandEnabled: Boolean,
-        val focusEnabled: Boolean,
-        val islandColor: String?,
-        val focusColor: String?,
-        val updatedAt: Long,
-    )
 
     // Cache reflection per runtime; animation callbacks must not scan methods/fields.
     private class SharedGlowAccess(clazz: Class<*>) {
@@ -100,47 +57,14 @@ object IslandOuterGlowHook : BaseHook() {
     private val hookedFocusClassLoaders = ConcurrentHashMap.newKeySet<Int>()
     private val hookedAvoidBurnInClassLoaders = ConcurrentHashMap.newKeySet<Int>()
     private val hookedShaderSourceClassLoaders = ConcurrentHashMap.newKeySet<Int>()
-    private val defaultShaderColors = WeakHashMap<Class<*>, FloatArray>()
     private val hookedGeometryClasses = Collections.synchronizedSet(
         Collections.newSetFromMap(WeakHashMap<Class<*>, Boolean>()),
     )
     private val glowTargets = WeakHashMap<Any, OwnedGlowTarget>()
     private val runningGlowViews = WeakHashMap<Any, Boolean>()
-    private val defaultGlowRanges = WeakHashMap<Any, Float>()
-    private val customizedGlowViews = Collections.synchronizedSet(
-        Collections.newSetFromMap(WeakHashMap<Any, Boolean>())
-    )
     private val geometryMethods = WeakMemberCache<Method> { type, name ->
         type.methods.firstOrNull { it.name.substringBefore('$') == name && it.parameterCount == 5 }
     }
-    private val shaderMethods = WeakMemberCache<Method> { type, name ->
-        (type.methods + type.declaredMethods).firstOrNull {
-            it.name == name && it.parameterCount == 2 &&
-                it.parameterTypes[0] == String::class.java && it.parameterTypes[1] == FloatArray::class.java
-        }?.apply { isAccessible = true }
-    }
-    private val lightColorFields = WeakMemberCache<Field> { type, kind ->
-        resolveLightColorField(type, preferStatic = kind == "static")
-    }
-    private val noArgMethods = WeakMemberCache<Method> { type, name ->
-        var current: Class<*>? = type
-        var found: Method? = null
-        while (current != null && found == null) {
-            found = runCatching { current.getDeclaredMethod(name).apply { isAccessible = true } }.getOrNull()
-            current = current.superclass
-        }
-        found
-    }
-    private val fields = WeakMemberCache<Field> { type, name ->
-        var current: Class<*>? = type
-        var found: Field? = null
-        while (current != null && found == null) {
-            found = runCatching { current.getDeclaredField(name).apply { isAccessible = true } }.getOrNull()
-            current = current.superclass
-        }
-        found
-    }
-    private val mediaGlowRequests = ConcurrentHashMap<String, MediaGlowRequest>()
 
     @Volatile private var recentOwnedTarget: OwnedGlowTarget? = null
 
@@ -153,28 +77,14 @@ object IslandOuterGlowHook : BaseHook() {
         focusColor: String?,
         module: XposedModule,
     ) {
-        val request = MediaGlowRequest(
-            pkg = pkg,
-            notificationKey = notificationKey,
-            islandEnabled = islandEnabled,
-            focusEnabled = focusEnabled,
-            islandColor = islandColor,
-            focusColor = focusColor,
-            updatedAt = System.currentTimeMillis(),
-        )
-        if (islandEnabled || focusEnabled) {
-            mediaGlowRequests[pkg] = request
-        } else {
-            mediaGlowRequests.remove(pkg)
-        }
-        //log(module, "media glow recorded: pkg=$pkg island=$islandEnabled focus=$focusEnabled")
+        rememberMediaGlowRequest(pkg, notificationKey, islandEnabled, focusEnabled, islandColor, focusColor)
     }
 
     fun removeMediaGlowRequest(pkg: String, notificationKey: String?) {
-        mediaGlowRequests.computeIfPresent(pkg) { _, request ->
-            request.takeUnless { notificationKey == null || request.notificationKey == notificationKey }
-        }
+        forgetMediaGlowRequest(pkg, notificationKey)
     }
+
+    private val shader = IslandGlowShader { module, message -> log(module, message) }
 
     override fun getTag() = TAG
 
@@ -192,9 +102,7 @@ object IslandOuterGlowHook : BaseHook() {
     }
 
     override fun onConfigChanged() {
-        synchronized(defaultShaderColors) {
-            defaultShaderColors.clear()
-        }
+        shader.clearDefaults()
         SmallIslandOuterGlow.onConfigChanged()
     }
 
@@ -216,9 +124,9 @@ object IslandOuterGlowHook : BaseHook() {
         runCatching {
             SmallIslandOuterGlow.install(module, loader, ::resolveSmallIslandGlowStyle, { lightBg, style, stockRange ->
                 if (style.color != null || style.baseColor != null) {
-                    applyGlowPalette(lightBg, style.color, style.singleColor, style.baseColor)
+                    shader.applyGlowPalette(lightBg, style.color, style.singleColor, style.baseColor)
                 }
-                applyGlowRange(lightBg, module, style.range, stockRange)
+                shader.applyGlowRange(lightBg, module, style.range, stockRange)
             }) { error ->
                 logFailureOnce(module, "small-island-glow") { "small island glow failed: ${error.message}" }
             }
@@ -234,7 +142,7 @@ object IslandOuterGlowHook : BaseHook() {
         val isMedia = channel == "media" || extras.containsKey("miui.focus.param.media")
         val nativeRequest = extras.getString(BIG_EFFECT_KEY) == EFFECT_VALUE
         val color = extras.getString("hyperisland_island_outer_glow_color")
-        val media = mediaGlowRequests[pkg]?.takeIf { request ->
+        val media = mediaGlowRequest(pkg)?.takeIf { request ->
             isMedia || request.notificationKey?.let { key ->
                 key == extras.getString("miui.key") || key == resolveStatusBarNotification(extras)?.key
             } == true
@@ -458,7 +366,7 @@ object IslandOuterGlowHook : BaseHook() {
                         recentOwnedTarget = forcedTarget
                     }
                     val mediaRequest = if (isStateTag(stateObj, "BigIsland")) {
-                        resolveMediaGlowRequest(stateObj, extras)
+                        resolveMediaGlowRequest(extras)
                     } else {
                         null
                     }
@@ -471,7 +379,7 @@ object IslandOuterGlowHook : BaseHook() {
                         recentOwnedTarget = null
                         stateObj?.let { resolveGlowView(it, mode) }?.let { glowView ->
                             synchronized(glowTargets) { glowTargets.remove(glowView) }
-                            restoreDefaultGlowColor(glowView)
+                            shader.restoreDefaultGlowColor(glowView)
                         }
                     }
                     if (mode == GLOW_MODE_EXPAND && (channelForLog == "media" || mediaFocusTarget != null)) {
@@ -486,7 +394,7 @@ object IslandOuterGlowHook : BaseHook() {
                     }
                     if (usesDefaultGlow && glowView != null) {
                         synchronized(glowTargets) { glowTargets.remove(glowView) }
-                        restoreDefaultGlowColor(glowView)
+                        shader.restoreDefaultGlowColor(glowView)
                     }
                     when {
                         isStateTag(stateObj, "BigIsland") && hasOwnedGlowRequest(extras, GLOW_MODE_STATUS) -> {
@@ -569,7 +477,7 @@ object IslandOuterGlowHook : BaseHook() {
                     val isStop = method.name.startsWith("stopGlowEffect")
                     val isDetach = method.name == "onDetachedFromWindow"
                     if (isStart) {
-                        applyGlowAppearance(chain.thisObject, module)
+                        shader.applyGlowAppearance(chain.thisObject, module)
                         //logGlowViewProbe(module, chain.thisObject, mode)
                         applyOwnedGlowColor(chain.thisObject, mode, module)
                     }
@@ -809,184 +717,6 @@ object IslandOuterGlowHook : BaseHook() {
         }
     }
 
-    private fun bridgeEffectExtras(source: Bundle, target: Bundle) {
-        for (key in arrayOf(
-            BIG_EFFECT_KEY,
-            EFFECT_KEY,
-            OWNER_KEY,
-            "hyperisland_source_pkg",
-            "hyperisland_channel_id",
-            "hyperisland_source_channel",
-            "hyperisland_focus_out_effect_color",
-            "hyperisland_island_outer_glow_color",
-            "hyperisland_dynamic_glow_color",
-        )) {
-            source.getString(key)?.let { target.putString(key, it) }
-        }
-    }
-
-    private fun hasOwnedGlowRequest(extras: Bundle?, mode: Int): Boolean {
-        if (extras == null) return false
-        val channelId = extras.getString("hyperisland_channel_id")
-            ?: extras.getString("hyperisland_source_channel")
-        if (extras.getString(OWNER_KEY) != OWNER_VALUE && channelId != "media") return false
-        return when (mode) {
-            GLOW_MODE_STATUS ->
-                extras.getString(BIG_EFFECT_KEY) == EFFECT_VALUE
-            GLOW_MODE_EXPAND ->
-                extras.getString(EFFECT_KEY) == EFFECT_VALUE
-            else -> false
-        }
-    }
-
-    private fun resolveGlowColorConfig(mode: Int, target: OwnedGlowTarget): GlowConfig {
-        val pkg = target.pkg
-        val channelId = target.channelId
-        return when (mode) {
-            GLOW_MODE_STATUS -> GlowConfig(
-                effectEnabled = if (target.forcedGlobal) {
-                    target.islandGlowEnabled
-                } else when (channelId) {
-                    "toast", "media" -> target.islandGlowEnabled
-                    else -> resolveGlowEnabled(
-                        ConfigManager.getString("pref_channel_island_outer_glow_${pkg}_$channelId", "default"),
-                        ConfigManager.getString("pref_default_island_outer_glow", "off"),
-                    )
-                },
-                colorArgb = parseArgbColor(
-                    target.islandOuterGlowColor ?: when (channelId) {
-                        "media" -> ConfigManager.getString(
-                            "pref_media_island_outer_glow_color_$pkg",
-                            ConfigManager.getString("pref_default_island_outer_glow_color", ""),
-                        )
-                        else -> resolveGlowColorValue(
-                            mode = ConfigManager.getString("pref_channel_island_outer_glow_${pkg}_$channelId", "default"),
-                            fallbackMode = ConfigManager.getString("pref_default_island_outer_glow", "off"),
-                            manualColor = ConfigManager.getString(
-                                "pref_channel_island_outer_glow_color_${pkg}_$channelId",
-                                ConfigManager.getString("pref_default_island_outer_glow_color", ""),
-                            ),
-                            dynamicColor = ConfigManager.getString(
-                                "pref_channel_highlight_color_${pkg}_$channelId",
-                                "",
-                            ),
-                        )
-                    },
-                ),
-            )
-            GLOW_MODE_EXPAND -> GlowConfig(
-                effectEnabled = if (target.forcedGlobal) {
-                    target.focusGlowEnabled
-                } else if (channelId == "toast" || channelId == "media") {
-                    target.focusGlowEnabled
-                } else {
-                    resolveGlowEnabled(
-                        ConfigManager.getString("pref_channel_outer_glow_${pkg}_$channelId", "default"),
-                        ConfigManager.getString("pref_default_outer_glow", "off"),
-                    )
-                },
-                colorArgb = parseArgbColor(
-                    target.focusOutEffectColor ?: if (channelId == "media") {
-                        ConfigManager.getString(
-                            "pref_media_out_effect_color_$pkg",
-                            ConfigManager.getString("pref_default_out_effect_color", ""),
-                        )
-                    } else resolveGlowColorValue(
-                        mode = ConfigManager.getString("pref_channel_outer_glow_${pkg}_$channelId", "default"),
-                        fallbackMode = ConfigManager.getString("pref_default_outer_glow", "off"),
-                        manualColor = ConfigManager.getString(
-                            "pref_channel_out_effect_color_${pkg}_$channelId",
-                            ConfigManager.getString("pref_default_out_effect_color", ""),
-                        ),
-                        dynamicColor = ConfigManager.getString(
-                            "pref_channel_highlight_color_${pkg}_$channelId",
-                            "",
-                        ),
-                    ),
-                ),
-            )
-            else -> GlowConfig(false, null)
-        }
-    }
-
-    private fun resolveForcedGlobalGlowTarget(extras: Bundle?, mode: Int): OwnedGlowTarget? {
-        val pkg = resolveSourcePkg(extras) ?: ""
-        val channelId = resolveSourceChannelId(extras) ?: ""
-        val enabled = when (mode) {
-            GLOW_MODE_STATUS -> resolveForcedGlowEnabled(
-                channelMode = channelSettingOrDefault(
-                    pkg,
-                    channelId,
-                    "pref_channel_island_outer_glow",
-                ),
-                defaultMode = ConfigManager.getString("pref_default_island_outer_glow", "off"),
-                globalKey = "pref_default_force_island_outer_glow",
-            )
-            GLOW_MODE_EXPAND -> resolveForcedGlowEnabled(
-                channelMode = channelSettingOrDefault(
-                    pkg,
-                    channelId,
-                    "pref_channel_outer_glow",
-                ),
-                defaultMode = ConfigManager.getString("pref_default_outer_glow", "off"),
-                globalKey = "pref_default_force_outer_glow",
-            )
-            else -> false
-        }
-        if (!enabled) return null
-        val effectiveMode = when (mode) {
-            GLOW_MODE_STATUS -> resolveConfiguredGlowMode(
-                channelSettingOrDefault(pkg, channelId, "pref_channel_island_outer_glow"),
-                ConfigManager.getString("pref_default_island_outer_glow", "off"),
-            )
-            GLOW_MODE_EXPAND -> resolveConfiguredGlowMode(
-                channelSettingOrDefault(pkg, channelId, "pref_channel_outer_glow"),
-                ConfigManager.getString("pref_default_outer_glow", "off"),
-            )
-            else -> "off"
-        }
-        val dynamicColor = extras?.getString("hyperisland_dynamic_glow_color")
-        return OwnedGlowTarget(
-            pkg = pkg,
-            channelId = channelId,
-            mode = mode,
-            focusGlowEnabled = mode == GLOW_MODE_EXPAND,
-            islandGlowEnabled = mode == GLOW_MODE_STATUS,
-            focusOutEffectColor = dynamicColor.takeIf {
-                mode == GLOW_MODE_EXPAND && effectiveMode == "follow_dynamic"
-            },
-            islandOuterGlowColor = dynamicColor.takeIf {
-                mode == GLOW_MODE_STATUS && effectiveMode == "follow_dynamic"
-            },
-            forcedGlobal = true,
-            createdAt = System.currentTimeMillis(),
-        )
-    }
-
-    private fun resolveForcedGlowEnabled(
-        channelMode: String,
-        defaultMode: String,
-        globalKey: String,
-    ): Boolean {
-        return when (channelMode.trim().lowercase()) {
-            "on", "follow_dynamic" -> true
-            "off" -> false
-            else -> defaultMode.trim().lowercase() != "off" &&
-                    ConfigManager.getBoolean(globalKey, false)
-        }
-    }
-
-    private fun channelSettingOrDefault(pkg: String, channelId: String, keyPrefix: String): String {
-        if (pkg.isBlank() || channelId.isBlank()) return "default"
-        return ConfigManager.getString("${keyPrefix}_${pkg}_$channelId", "default")
-    }
-
-    private fun resolveConfiguredGlowMode(channelMode: String, defaultMode: String): String {
-        return when (channelMode.trim().lowercase()) {
-            "on", "off", "follow_dynamic" -> channelMode.trim().lowercase()
-            else -> defaultMode.trim().lowercase()
-        }
-    }
 
     private fun applyOwnedGlowColor(glowView: Any?, mode: Int, module: XposedModule) {
         if (glowView == null) return
@@ -1007,190 +737,12 @@ object IslandOuterGlowHook : BaseHook() {
         val baseColor = parseArgbColor(ConfigManager.getString("pref_outer_glow_base_color", ""))
         val color = cfg.colorArgb.takeIf { cfg.effectEnabled }
         val lightBg = invokeNoArg(glowView, "getMContainer") ?: return
-        val applied = applyGlowPalette(lightBg, color, singleColorEnabled, baseColor, glowView) ?: return
+        val applied = shader.applyGlowPalette(lightBg, color, singleColorEnabled, baseColor, glowView) ?: return
         if (mode == GLOW_MODE_EXPAND || target.channelId == "media") {
             log(module) { "glow color apply: mode=$mode target=${target.pkg}/${target.channelId} forced=${target.forcedGlobal} enabled=${cfg.effectEnabled} single=$singleColorEnabled color=${cfg.colorArgb?.let { String.format("#%08X", it) }} shaderApplied=$applied" }
         }
     }
 
-    private fun applyGlowPalette(
-        lightBg: Any,
-        color: Int?,
-        singleColor: Boolean,
-        baseColor: Int?,
-        restoreFor: Any? = null,
-    ): Boolean? {
-        val shader = readLightBgShader(lightBg) ?: return null
-        val runtimeShader = resolveRuntimeShader(shader) ?: return null
-        val shaderClass = shader.javaClass
-        val base = obtainDefaultLightColors(shaderClass) ?: readInstanceLightColors(shader) ?: return null
-        cacheDefaultLightColors(shaderClass, base)
-        if (restoreFor != null) {
-            synchronized(customizedGlowViews) {
-                if (customizedGlowViews.size >= MAX_RUNNING_GLOW_VIEWS && restoreFor !in customizedGlowViews) return null
-                customizedGlowViews.add(restoreFor)
-            }
-        }
-        val targetColors = when {
-            color == null -> base
-            singleColor -> rebuildSingleColorArray(base, color)
-            else -> rebuildLightShaderArray(base, color)
-        }
-        val applied = setRuntimeShaderLightColors(runtimeShader, targetColors)
-        val effectiveBase = color.takeIf { singleColor } ?: baseColor
-        setRuntimeShaderColor(
-            runtimeShader,
-            "uBaseColor",
-            effectiveBase ?: Color.rgb(0, 150, 255),
-        )
-        setRuntimeShaderFloat(runtimeShader, "uUseBaseColor", if (effectiveBase != null) 1f else 0f)
-        return applied
-    }
-
-    private fun restoreDefaultGlowColor(glowView: Any) {
-        if (glowView !in customizedGlowViews) return
-        val shader = resolveLightBgShader(glowView) ?: return
-        val runtimeShader = resolveRuntimeShader(shader) ?: return
-        val shaderClass = shader.javaClass
-        val colors = obtainDefaultLightColors(shaderClass) ?: readInstanceLightColors(shader) ?: return
-        cacheDefaultLightColors(shaderClass, colors)
-        val colorsRestored = setRuntimeShaderLightColors(runtimeShader, colors)
-        val baseRestored = setRuntimeShaderFloat(runtimeShader, "uUseBaseColor", 0f)
-        if (colorsRestored && baseRestored) customizedGlowViews.remove(glowView)
-    }
-
-    private fun resolveMediaGlowRequest(stateObj: Any?, extras: Bundle?): MediaGlowRequest? {
-        val isMediaState = isMediaAnimationState(stateObj, extras)
-        if (!isMediaState) return null
-        val pkg = resolveSourcePkg(extras)
-        if (pkg.isNullOrBlank()) return null
-        return mediaGlowRequests[pkg]?.takeIf { it.islandEnabled }
-    }
-
-    private fun applyGlowAppearance(glowView: Any, module: XposedModule) {
-        val range = ConfigManager.getInt("pref_outer_glow_range", 0).coerceIn(0, 100)
-        val container = invokeNoArg(glowView, "getMContainer")
-        if (container == null) {
-            log(module) { "glow range apply: range=$range container=null view=${glowView.javaClass.name}" }
-            return
-        }
-        applyGlowRange(container, module, range)
-    }
-
-    private fun applyGlowRange(
-        container: Any,
-        module: XposedModule,
-        range: Int,
-        stockRange: Float? = null,
-    ): Float? {
-        val defaultRange = stockRange ?: synchronized(defaultGlowRanges) {
-            defaultGlowRanges.getOrPut(container) {
-                (invokeNoArg(container, "getSizeOfGlowArea") as? Number)?.toFloat() ?: Float.NaN
-            }
-        }
-        val appliedRange = if (range == 0 || defaultRange.isNaN()) {
-            defaultRange
-        } else {
-            defaultRange * range / 100f
-        }
-        val rangeApplied = !appliedRange.isNaN() && invokeFloatSetter(
-            container,
-            "setSizeOfGlowArea",
-            appliedRange,
-        )
-        log(module) { "glow range apply: range=$range area=$defaultRange->$appliedRange applied=$rangeApplied view=${container.javaClass.name}" }
-        return (if (rangeApplied) appliedRange else defaultRange).takeIf { it.isFinite() }
-    }
-
-    private fun resolveMediaFocusGlowTarget(
-        extras: Bundle?,
-        classLoader: ClassLoader,
-    ): OwnedGlowTarget? {
-        val pkg = resolveSourcePkg(extras) ?: return null
-        val sbn = resolveStatusBarNotification(extras)
-        val request = mediaGlowRequests[pkg]?.takeIf {
-            it.focusEnabled
-        }
-        val isMedia = request != null || extras?.containsKey("miui.focus.param.media") == true ||
-                sbn?.notification?.let {
-                    it.extras.containsKey(Notification.EXTRA_MEDIA_SESSION) ||
-                            it.extras.getString(Notification.EXTRA_TEMPLATE)
-                                ?.contains("MediaStyle", ignoreCase = true) == true
-                } == true
-        if (!isMedia) return null
-        val focusMode = resolveConfiguredGlowMode(
-            ConfigManager.getString("pref_media_outer_glow_$pkg", "default"),
-            ConfigManager.getString("pref_default_outer_glow", "off"),
-        )
-        val focusEnabled = request?.focusEnabled ?: (focusMode != "off")
-        if (!focusEnabled) return null
-        val focusColor = request?.focusColor ?: when (focusMode) {
-            "follow_dynamic" -> resolveDynamicGlowColorFromSbn(extras, classLoader, pkg)
-            else -> ConfigManager.getString(
-                "pref_media_out_effect_color_$pkg",
-                ConfigManager.getString("pref_default_out_effect_color", ""),
-            ).takeIf { it.isNotBlank() }
-        }
-        return OwnedGlowTarget(
-            pkg = pkg,
-            channelId = "media",
-            mode = GLOW_MODE_EXPAND,
-            focusGlowEnabled = true,
-            islandGlowEnabled = request?.islandEnabled == true,
-            focusOutEffectColor = focusColor,
-            islandOuterGlowColor = request?.islandColor,
-            createdAt = System.currentTimeMillis(),
-        )
-    }
-
-    private fun resolveDynamicGlowColorFromSbn(
-        extras: Bundle?,
-        classLoader: ClassLoader,
-        pkg: String,
-    ): String? {
-        val context = HookUtils.getContext(classLoader) ?: return null
-        val notification = resolveStatusBarNotification(extras)?.notification
-        val icon = notification?.getLargeIcon()
-            ?: notification?.smallIcon
-            ?: context.packageManager.getAppIcon(pkg)
-            ?: return null
-        return icon.resolveDynamicHighlightColor(context, "on")
-    }
-
-    @Suppress("DEPRECATION")
-    private fun resolveStatusBarNotification(extras: Bundle?): StatusBarNotification? {
-        if (extras == null) return null
-        return runCatching {
-            extras.getParcelable("miui.sbn") as? StatusBarNotification
-        }.getOrNull()
-    }
-
-    private fun isMediaAnimationState(stateObj: Any?, extras: Bundle?): Boolean {
-        if (extras != null) {
-            val channelId = extras.getString("hyperisland_channel_id")
-                ?: extras.getString("hyperisland_source_channel")
-            if (channelId == "media" || extras.containsKey("miui.focus.param.media")) return true
-            resolveSourcePkg(extras)?.let { pkg ->
-                val request = mediaGlowRequests[pkg]
-                if (request?.islandEnabled == true || request?.focusEnabled == true) return true
-            }
-        }
-        return false
-    }
-
-    private fun resolveSourcePkg(extras: Bundle?): String? {
-        if (extras == null) return null
-        return extras.getString("hyperisland_source_pkg")
-            ?: extras.getString("miui.pkg.name")
-    }
-
-    private fun resolveSourceChannelId(extras: Bundle?): String? {
-        if (extras == null) return null
-        return extras.getString("hyperisland_channel_id")
-            ?: extras.getString("hyperisland_source_channel")
-            ?: extras.getString("miui.channel.id")
-            ?: extras.getString("android.channelId")
-    }
 
     private fun formatBundleKeys(bundle: Bundle?): String {
         if (bundle == null) return "null"
@@ -1204,9 +756,9 @@ object IslandOuterGlowHook : BaseHook() {
         logObjectShape(module, "glowView", glowView)
         invokeNoArg(glowView, "getMContainer")?.let { container ->
             logObjectShape(module, "glowContainer", container)
-            resolveLightBgShader(glowView)?.let { shader ->
+            shader.resolveLightBgShader(glowView)?.let { shader ->
                 logObjectShape(module, "glowShader", shader)
-                resolveRuntimeShader(shader)?.let { runtimeShader ->
+                this.shader.resolveRuntimeShader(shader)?.let { runtimeShader ->
                     logObjectShape(module, "runtimeShader", runtimeShader)
                 }
             }
@@ -1263,45 +815,6 @@ object IslandOuterGlowHook : BaseHook() {
         }
     }
 
-    private fun resolveGlowEnabled(value: String?, defaultValue: String): Boolean {
-        return when (value?.trim()?.lowercase()) {
-            "on", "follow_dynamic" -> true
-            "off" -> false
-            else -> when (defaultValue.trim().lowercase()) {
-                "on", "follow_dynamic" -> true
-                else -> false
-            }
-        }
-    }
-
-    private fun resolveGlowColorValue(
-        mode: String?,
-        fallbackMode: String,
-        manualColor: String?,
-        dynamicColor: String?,
-    ): String? {
-        val resolvedMode = when (mode?.trim()?.lowercase()) {
-            "on", "off", "follow_dynamic" -> mode.trim().lowercase()
-            else -> fallbackMode.trim().lowercase()
-        }
-        return if (resolvedMode == "follow_dynamic") dynamicColor else manualColor
-    }
-
-    private fun parseArgbColor(raw: String?): Int? {
-        val normalized = normalizeColorString(raw) ?: return null
-        return runCatching { Color.parseColor(normalized) }.getOrNull()
-    }
-
-    private fun normalizeColorString(raw: String?): String? {
-        val cleaned = raw?.trim()?.removePrefix("#") ?: return null
-        if (cleaned.isBlank()) return null
-        return when (cleaned.length) {
-            6 -> "#FF${cleaned.uppercase()}"
-            8 -> "#${cleaned.uppercase()}"
-            else -> null
-        }
-    }
-
     private fun isStateTag(stateObj: Any?, tag: String): Boolean =
         readStateText(stateObj)?.contains(tag) == true
 
@@ -1315,40 +828,6 @@ object IslandOuterGlowHook : BaseHook() {
             state.javaClass.simpleName == "BigIsland" ||
                     state.javaClass.simpleName == "ShowOnceBigIsland" -> GLOW_MODE_STATUS
             else -> GLOW_MODE_AUTO
-        }
-    }
-
-    private fun bridgeDynamicGlowColor(
-        sbn: StatusBarNotification,
-        target: Bundle,
-        classLoader: ClassLoader,
-    ) {
-        if (!target.getString("hyperisland_dynamic_glow_color").isNullOrBlank()) return
-        val context = HookUtils.getContext(classLoader) ?: return
-        val notification = sbn.notification ?: return
-        val sourcePkg = target.getString("hyperisland_source_pkg")
-            ?: target.getString("miui.pkg.name")
-            ?: sbn.packageName
-        val channelId = target.getString("hyperisland_channel_id")
-            ?: target.getString("hyperisland_source_channel").orEmpty()
-        val focusMode = if (channelId == "media") {
-            resolveConfiguredGlowMode(
-                ConfigManager.getString("pref_media_outer_glow_$sourcePkg", "default"),
-                ConfigManager.getString("pref_default_outer_glow", "off"),
-            )
-        } else {
-            resolveConfiguredGlowMode(
-                channelSettingOrDefault(sourcePkg, channelId, "pref_channel_outer_glow"),
-                ConfigManager.getString("pref_default_outer_glow", "off"),
-            )
-        }
-        if (focusMode != "follow_dynamic") return
-        val icon = notification.getLargeIcon()
-            ?: notification.smallIcon
-            ?: context.packageManager.getAppIcon(sourcePkg)
-            ?: return
-        icon.resolveDynamicHighlightColor(context, "on")?.let { color ->
-            target.putString("hyperisland_dynamic_glow_color", color)
         }
     }
 
@@ -1413,259 +892,4 @@ object IslandOuterGlowHook : BaseHook() {
         }
     }
 
-    private fun resolveLightBgShader(glowView: Any): Any? {
-        return invokeNoArg(glowView, "getMContainer")?.let(::readLightBgShader)
-    }
-
-    private fun readLightBgShader(container: Any): Any? {
-        invokeNoArg(container, "getMShader\$hyper_widget_1_0_8_pluginRelease")?.let { return it }
-        container.javaClass.declaredMethods.forEach { method ->
-            if (method.parameterCount == 0 && method.name.contains("getMShader")) {
-                runCatching {
-                    method.isAccessible = true
-                    method.invoke(container)
-                }.getOrNull()?.let { return it }
-            }
-        }
-        return null
-    }
-
-    private fun resolveRuntimeShader(shader: Any): Any? {
-        invokeNoArg(shader, "getMTextureShader")?.let { return it }
-        shader.javaClass.declaredMethods.forEach { method ->
-            if (method.parameterCount == 0 && method.name.contains("getMTextureShader")) {
-                runCatching {
-                    method.isAccessible = true
-                    method.invoke(shader)
-                }.getOrNull()?.let { return it }
-            }
-        }
-        invokeNoArg(shader, "getRuntimeShader")?.let { return it }
-        invokeNoArg(shader, "getMRuntimeShader")?.let { return it }
-        return readFieldValue(shader, "mRuntimeShader")
-    }
-
-    private fun obtainDefaultLightColors(shaderClass: Class<*>): FloatArray? {
-        synchronized(defaultShaderColors) {
-            defaultShaderColors[shaderClass]?.let { return it.copyOf() }
-        }
-        return readStaticLightColors(findLightColorField(shaderClass, preferStatic = true))
-            ?.also { cacheDefaultLightColors(shaderClass, it) }
-    }
-
-    private fun cacheDefaultLightColors(shaderClass: Class<*>, colors: FloatArray) {
-        synchronized(defaultShaderColors) {
-            if (!defaultShaderColors.containsKey(shaderClass)) {
-                defaultShaderColors[shaderClass] = colors.copyOf()
-            }
-        }
-    }
-
-    private fun readStaticLightColors(field: Field?): FloatArray? {
-        return runCatching { (field?.get(null) as? FloatArray)?.copyOf() }.getOrNull()
-    }
-
-    private fun readInstanceLightColors(shader: Any): FloatArray? {
-        val field = findLightColorField(shader.javaClass, preferStatic = false) ?: return null
-        return runCatching { (field.get(shader) as? FloatArray)?.copyOf() }.getOrNull()
-    }
-
-    private fun findLightColorField(clazz: Class<*>, preferStatic: Boolean): Field? =
-        lightColorFields.get(clazz, if (preferStatic) "static" else "instance")
-
-    private fun resolveLightColorField(clazz: Class<*>, preferStatic: Boolean): Field? {
-        runCatching {
-            val exact = clazz.getDeclaredField(LIGHT_BG_SHADER_FIELD)
-            exact.isAccessible = true
-            return exact
-        }
-        val fields = clazz.declaredFields.filter {
-            it.type == FloatArray::class.java && it.name.contains("LIGHT", ignoreCase = true)
-        }
-        val preferred = fields.firstOrNull { Modifier.isStatic(it.modifiers) == preferStatic }
-        return (preferred ?: fields.firstOrNull())?.apply { isAccessible = true }
-    }
-
-    private fun setRuntimeShaderLightColors(runtimeShader: Any, colors: FloatArray): Boolean {
-        val method = shaderMethods.get(runtimeShader.javaClass, "setFloatUniform") ?: return false
-        return runCatching {
-            method.isAccessible = true
-            method.invoke(runtimeShader, "uLightColors", colors)
-            true
-        }.getOrDefault(false)
-    }
-
-    private fun setRuntimeShaderColor(runtimeShader: Any, uniform: String, color: Int): Boolean {
-        val method = shaderMethods.get(runtimeShader.javaClass, "setFloatUniform") ?: return false
-        return runCatching {
-            method.isAccessible = true
-            method.invoke(
-                runtimeShader,
-                uniform,
-                floatArrayOf(
-                    Color.red(color) / 255f,
-                    Color.green(color) / 255f,
-                    Color.blue(color) / 255f,
-                ),
-            )
-            true
-        }.getOrDefault(false)
-    }
-
-    private fun setRuntimeShaderFloat(runtimeShader: Any, uniform: String, value: Float): Boolean {
-        val method = shaderMethods.get(runtimeShader.javaClass, "setFloatUniform") ?: return false
-        return runCatching {
-            method.isAccessible = true
-            method.invoke(runtimeShader, uniform, floatArrayOf(value))
-            true
-        }.getOrDefault(false)
-    }
-
-    private fun rebuildLightShaderArray(base: FloatArray, argb: Int): FloatArray {
-        val template = normalizeTemplatePalette(base)
-        val output = FloatArray(template.size)
-        val seedHsv = FloatArray(3)
-        Color.colorToHSV(argb, seedHsv)
-        val anchorHsv = extractStopHsv(template, 2)
-        val ranges = calcTemplateSvMinMax(template)
-        val stopCount = template.size / 3
-        for (i in 0 until stopCount) {
-            val tplHsv = extractStopHsv(template, i)
-            val hue = wrapHue(seedHsv[0] + shortestHueDelta(anchorHsv[0], tplHsv[0]) * 0.45f)
-            val sat = clamp01(
-                seedHsv[1] *
-                        (0.72f + 0.38f * normalize01(tplHsv[1], ranges[0], ranges[1])) *
-                        (tplHsv[1] / maxOf(anchorHsv[1], 0.01f)),
-            )
-            val value = clamp01(
-                seedHsv[2] *
-                        (0.62f + 0.48f * normalize01(tplHsv[2], ranges[2], ranges[3])) *
-                        (tplHsv[2] / maxOf(anchorHsv[2], 0.01f)),
-            )
-            val color = Color.HSVToColor(Color.alpha(argb), floatArrayOf(hue, sat, value))
-            val baseIndex = i * 3
-            output[baseIndex] = Color.red(color) / 255f
-            output[baseIndex + 1] = Color.green(color) / 255f
-            output[baseIndex + 2] = Color.blue(color) / 255f
-        }
-        return output
-    }
-
-    private fun rebuildSingleColorArray(base: FloatArray, argb: Int): FloatArray {
-        val template = normalizeTemplatePalette(base)
-        val output = FloatArray(template.size)
-        val r = Color.red(argb) / 255f
-        val g = Color.green(argb) / 255f
-        val b = Color.blue(argb) / 255f
-        val stopCount = template.size / 3
-        for (i in 0 until stopCount) {
-            val idx = i * 3
-            output[idx] = r
-            output[idx + 1] = g
-            output[idx + 2] = b
-        }
-        return output
-    }
-
-    private fun normalizeTemplatePalette(base: FloatArray): FloatArray {
-        if (base.size >= LIGHT_COLOR_ARRAY_SIZE) return base.copyOf(LIGHT_COLOR_ARRAY_SIZE)
-        return floatArrayOf(
-            0.502f, 0.525f, 1.0f,
-            1.0f, 0.827f, 0.702f,
-            1.0f, 0.525f, 0.208f,
-            0.518f, 0.494f, 1.0f,
-            0.071f, 0.412f, 0.949f,
-            0.502f, 0.525f, 1.0f,
-            1.0f, 0.827f, 0.702f,
-            1.0f, 0.525f, 0.208f,
-            0.518f, 0.494f, 1.0f,
-            0.071f, 0.412f, 0.949f,
-            1.0f, 0.525f, 0.208f,
-        )
-    }
-
-    private fun extractStopHsv(rgb33: FloatArray, stopIndex: Int): FloatArray {
-        val idx = stopIndex * 3
-        val hsv = FloatArray(3)
-        Color.RGBToHSV(
-            (clamp01(rgb33[idx]) * 255f).toInt(),
-            (clamp01(rgb33[idx + 1]) * 255f).toInt(),
-            (clamp01(rgb33[idx + 2]) * 255f).toInt(),
-            hsv,
-        )
-        return hsv
-    }
-
-    private fun calcTemplateSvMinMax(rgb33: FloatArray): FloatArray {
-        var minS = 1f
-        var maxS = 0f
-        var minV = 1f
-        var maxV = 0f
-        val stopCount = rgb33.size / 3
-        for (i in 0 until stopCount) {
-            val hsv = extractStopHsv(rgb33, i)
-            minS = minOf(minS, hsv[1])
-            maxS = maxOf(maxS, hsv[1])
-            minV = minOf(minV, hsv[2])
-            maxV = maxOf(maxV, hsv[2])
-        }
-        return floatArrayOf(minS, maxS, minV, maxV)
-    }
-
-    private fun normalize01(x: Float, min: Float, max: Float): Float {
-        val diff = max - min
-        if (diff <= 1e-6f) return 0.5f
-        return clamp01((x - min) / diff)
-    }
-
-    private fun shortestHueDelta(from: Float, to: Float): Float {
-        var delta = (to - from) % 360f
-        if (delta > 180f) delta -= 360f
-        if (delta < -180f) delta += 360f
-        return delta
-    }
-
-    private fun wrapHue(value: Float): Float {
-        var hue = value % 360f
-        if (hue < 0f) hue += 360f
-        return hue
-    }
-
-    private fun clamp01(value: Float): Float = value.coerceIn(0f, 1f)
-
-    private fun invokeNoArg(target: Any, methodName: String): Any? {
-        return runCatching {
-            val method = findNoArgMethod(target.javaClass, methodName) ?: return null
-            method.isAccessible = true
-            method.invoke(target)
-        }.getOrNull()
-    }
-
-    private fun invokeFloatSetter(target: Any, methodName: String, value: Float): Boolean {
-        var current: Class<*>? = target.javaClass
-        while (current != null) {
-            val method = current.declaredMethods.firstOrNull {
-                it.name == methodName &&
-                        it.parameterCount == 1 &&
-                        it.parameterTypes[0] == Float::class.javaPrimitiveType
-            }
-            if (method != null) {
-                return runCatching {
-                    method.isAccessible = true
-                    method.invoke(target, value)
-                    true
-                }.getOrDefault(false)
-            }
-            current = current.superclass
-        }
-        return false
-    }
-
-    private fun findNoArgMethod(clazz: Class<*>, name: String): Method? {
-        return noArgMethods.get(clazz, name)
-    }
-
-    private fun readFieldValue(instance: Any, fieldName: String): Any? {
-        return fields.get(instance.javaClass, fieldName)?.get(instance)
-    }
 }
