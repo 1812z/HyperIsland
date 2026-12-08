@@ -187,6 +187,7 @@ internal object PresetStore {
         }.getOrDefault(emptyList())
     }
 
+    @Synchronized
     fun saveLocal(context: Context, preset: ConfigPreset) {
         val updated = loadLocal(context).toMutableList()
         updated.removeAll { it.id == preset.id }
@@ -194,6 +195,7 @@ internal object PresetStore {
         persist(context, updated)
     }
 
+    @Synchronized
     fun deleteLocal(context: Context, id: String) {
         persist(context, loadLocal(context).filterNot { it.id == id })
     }
@@ -204,6 +206,7 @@ internal object PresetStore {
      * 不能用 [saveLocal] 代替：那是新建语义，会把条目挪到列表最前，
      * 刷新一次状态列表顺序就变一次。没有实际变化时不写盘。
      */
+    @Synchronized
     fun updateLocalHub(
         context: Context,
         hubId: String,
@@ -237,6 +240,7 @@ internal object PresetStore {
      * 下次点上传走的是新建而不是更新。版本号也一并清掉——它记的是「上传到云端的那一版」，
      * 云端已经没有这条了，留着只会让详情里出现一个没有归属的版本号。
      */
+    @Synchronized
     fun detachLocalHub(context: Context, hubId: String) {
         if (hubId.isBlank()) return
         val list = loadLocal(context)
@@ -465,6 +469,7 @@ internal object PresetStore {
      * 刻意不按云端版本号淘汰缓存：缓存落后时保留旧正文，由用户在详情里手动点
      * 「更新配置」升级（见 PresetConfigPage 的 `hasUpdate`），而不是点开就被静默替换成新版本。
      */
+    @Synchronized
     fun cachedHubPreset(context: Context, id: String): ConfigPreset? {
         val entries = loadHubCache(context).toMutableList()
         val index = entries.indexOfFirst { it.preset.id == id }
@@ -476,6 +481,7 @@ internal object PresetStore {
     }
 
     /** 缓存云端预设正文，最多保留 [HUB_CACHE_MAX] 份，超出按访问时间淘汰最旧的。 */
+    @Synchronized
     fun cacheHubPreset(context: Context, preset: ConfigPreset) {
         val entries = loadHubCache(context).toMutableList()
         entries.removeAll { it.preset.id == preset.id }

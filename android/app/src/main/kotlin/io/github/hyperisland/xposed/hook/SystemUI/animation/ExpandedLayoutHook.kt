@@ -1,5 +1,6 @@
 package io.github.hyperisland.xposed.hook.SystemUI.animation
 
+import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.SystemUiReflection.findMethod
 import io.github.hyperisland.xposed.diagnostics.profiledHook
 
 import android.os.Handler
@@ -10,7 +11,6 @@ import android.view.ViewTreeObserver
 import io.github.hyperisland.data.ExpandedCollapsePreferences
 import io.github.hyperisland.xposed.ConfigManager
 import io.github.hyperisland.xposed.hook.BaseHook
-import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.SystemUiReflection.findMethod
 import io.github.hyperisland.xposed.utils.HookUtils
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
@@ -40,14 +40,6 @@ object ExpandedLayoutHook : BaseHook() {
     private val excludedStates = setOf(
         "AppExpanded", "MiniWindowExpanded", "SubAppExpanded", "SubMiniWindowExpanded",
     )
-    private data class Accessors(
-        val state: Method?,
-        val lastState: Method?,
-        val animating: Method?,
-        val expanded: Method?,
-        val fakeExpanded: Method?,
-    )
-    private val accessors = WeakHashMap<Class<*>, Accessors>()
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var enabled = false
     @Volatile private var contentTopGapDp = 0
@@ -170,37 +162,8 @@ object ExpandedLayoutHook : BaseHook() {
         accessor(owner, getter)?.invoke(owner)?.javaClass?.simpleName
     }.getOrNull()
 
-    private fun accessor(owner: View, getter: String): Method? {
-        val clazz = owner.javaClass
-        val cached = accessors[clazz]
-        if (cached != null) {
-            return when (getter) {
-                "getState" -> cached.state
-                "getLastState" -> cached.lastState
-                "isAnimating" -> cached.animating
-                "getExpandedView" -> cached.expanded
-                "getFakeExpandedView" -> cached.fakeExpanded
-                else -> findMethod(clazz, getter)
-            }
-        }
-        if (accessors.size >= 64) return findMethod(clazz, getter)
-        val resolved = Accessors(
-            state = runCatching { findMethod(clazz, "getState") }.getOrNull(),
-            lastState = runCatching { findMethod(clazz, "getLastState") }.getOrNull(),
-            animating = runCatching { findMethod(clazz, "isAnimating") }.getOrNull(),
-            expanded = runCatching { findMethod(clazz, "getExpandedView") }.getOrNull(),
-            fakeExpanded = runCatching { findMethod(clazz, "getFakeExpandedView") }.getOrNull(),
-        )
-        accessors[clazz] = resolved
-        return when (getter) {
-            "getState" -> resolved.state
-            "getLastState" -> resolved.lastState
-            "isAnimating" -> resolved.animating
-            "getExpandedView" -> resolved.expanded
-            "getFakeExpandedView" -> resolved.fakeExpanded
-            else -> findMethod(clazz, getter)
-        }
-    }
+    private fun accessor(owner: View, getter: String): Method? =
+        findMethod(owner.javaClass, getter)
 
     private fun supported(owner: View): Boolean {
         if (!enabled || owner.resources.configuration.smallestScreenWidthDp >= 600) return false

@@ -1,5 +1,6 @@
 package io.github.hyperisland.xposed.utils
 
+import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.SystemUiReflection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -29,6 +30,29 @@ class WeakMemberCacheTest {
         assertEquals("first", first.invoke(First()))
         assertEquals("second", second.invoke(Second()))
         assertSame(first, cache.get(First::class.java, "value"))
+    }
+
+    class Overloads {
+        fun value() = "empty"
+        fun value(number: Int) = "number=$number"
+        fun value(text: String) = "text=$text"
+    }
+
+    @Test fun exactSignaturesCacheHitsAndMissesIndependently() {
+        val type = Overloads::class.java
+        val integer = Int::class.javaPrimitiveType!!
+        val string = String::class.java
+        val target = Overloads()
+
+        assertNull(SystemUiReflection.findMethod(type, "value", Boolean::class.javaPrimitiveType!!))
+        val noArgs = SystemUiReflection.findMethod(type, "value")!!
+        val withInt = SystemUiReflection.findMethod(type, "value", integer)!!
+        val withText = SystemUiReflection.findMethod(type, "value", string)!!
+        assertEquals("empty", noArgs.invoke(target))
+        assertEquals("number=3", withInt.invoke(target, 3))
+        assertEquals("text=hello", withText.invoke(target, "hello"))
+        assertSame(withInt, SystemUiReflection.findMethod(type, "value", integer))
+        assertSame(withText, SystemUiReflection.findMethod(type, "value", string))
     }
 
     @Test fun capacityEvictionAllowsPreviouslyAbsentApiToBeResolvedAgain() {

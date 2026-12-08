@@ -86,10 +86,12 @@ object IslandTransitionVisualHook : BaseHook() {
     override fun onConfigChanged() {
         // IslandBlurHook is registered first and owns the single shared snapshot reload.
         // Reloading it again here increments the revision twice and resubmits every fake slot.
-        mainHandler.post {
-            synchronized(fakeViews) { fakeViews.toList() }.forEach { fakeView ->
-                refreshFakeView(fakeView)
-            }
+        mainHandler.post { refreshImageBackgrounds() }
+    }
+
+    internal fun refreshImageBackgrounds() {
+        synchronized(fakeViews) { fakeViews.toList() }.forEach { fakeView ->
+            refreshFakeView(fakeView)
         }
     }
 
@@ -580,7 +582,9 @@ object IslandTransitionVisualHook : BaseHook() {
         controller.release(view)
         val drawable = IslandBackgroundHook.createTransitionBackground(view, type)
         if (drawable != null) {
-            if (view.background !== target.customDrawable) {
+            if (view.background !== target.customDrawable ||
+                !IslandBackgroundHook.sameBackground(target.customDrawable, drawable)
+            ) {
                 target.customDrawable?.callback = null
                 target.customDrawable = drawable
                 view.background = drawable

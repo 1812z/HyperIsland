@@ -110,6 +110,18 @@ object IslandOuterGlowHook : BaseHook() {
     private val customizedGlowViews = Collections.synchronizedSet(
         Collections.newSetFromMap(WeakHashMap<Any, Boolean>())
     )
+    private val geometryMethods = WeakMemberCache<Method> { type, name ->
+        type.methods.firstOrNull { it.name.substringBefore('$') == name && it.parameterCount == 5 }
+    }
+    private val shaderMethods = WeakMemberCache<Method> { type, name ->
+        (type.methods + type.declaredMethods).firstOrNull {
+            it.name == name && it.parameterCount == 2 &&
+                it.parameterTypes[0] == String::class.java && it.parameterTypes[1] == FloatArray::class.java
+        }?.apply { isAccessible = true }
+    }
+    private val lightColorFields = WeakMemberCache<Field> { type, kind ->
+        resolveLightColorField(type, preferStatic = kind == "static")
+    }
     private val noArgMethods = WeakMemberCache<Method> { type, name ->
         var current: Class<*>? = type
         var found: Method? = null
@@ -283,9 +295,7 @@ object IslandOuterGlowHook : BaseHook() {
                     val value = snapshot.invoke(chain.thisObject)
                     val geometry = bounds.map { (it.invoke(value) as Number).toFloat() }
                     val radius = radiusMethod.invoke(updaterField.get(chain.thisObject), geometry[3], geometry[5])
-                    val position = glow.javaClass.methods.firstOrNull {
-                        it.name.substringBefore('$') == "updateGlowEffectAnim" && it.parameterCount == 5
-                    } ?: return@runCatching
+                    val position = geometryMethods.get(glow.javaClass, "updateGlowEffectAnim") ?: return@runCatching
                     position.invoke(glow, geometry[0] + geometry[2], geometry[1] + geometry[3],
                         geometry[0] + geometry[4], geometry[1] + geometry[5], radius)
                 }
@@ -1460,7 +1470,10 @@ object IslandOuterGlowHook : BaseHook() {
         return runCatching { (field.get(shader) as? FloatArray)?.copyOf() }.getOrNull()
     }
 
-    private fun findLightColorField(clazz: Class<*>, preferStatic: Boolean): Field? {
+    private fun findLightColorField(clazz: Class<*>, preferStatic: Boolean): Field? =
+        lightColorFields.get(clazz, if (preferStatic) "static" else "instance")
+
+    private fun resolveLightColorField(clazz: Class<*>, preferStatic: Boolean): Field? {
         runCatching {
             val exact = clazz.getDeclaredField(LIGHT_BG_SHADER_FIELD)
             exact.isAccessible = true
@@ -1474,12 +1487,7 @@ object IslandOuterGlowHook : BaseHook() {
     }
 
     private fun setRuntimeShaderLightColors(runtimeShader: Any, colors: FloatArray): Boolean {
-        val method = (runtimeShader.javaClass.methods + runtimeShader.javaClass.declaredMethods).firstOrNull {
-            it.name == "setFloatUniform" &&
-                    it.parameterCount == 2 &&
-                    it.parameterTypes.getOrNull(0) == String::class.java &&
-                    it.parameterTypes.getOrNull(1)?.isArray == true
-        } ?: return false
+        val method = shaderMethods.get(runtimeShader.javaClass, "setFloatUniform") ?: return false
         return runCatching {
             method.isAccessible = true
             method.invoke(runtimeShader, "uLightColors", colors)
@@ -1488,12 +1496,7 @@ object IslandOuterGlowHook : BaseHook() {
     }
 
     private fun setRuntimeShaderColor(runtimeShader: Any, uniform: String, color: Int): Boolean {
-        val method = (runtimeShader.javaClass.methods + runtimeShader.javaClass.declaredMethods).firstOrNull {
-            it.name == "setFloatUniform" &&
-                    it.parameterCount == 2 &&
-                    it.parameterTypes.getOrNull(0) == String::class.java &&
-                    it.parameterTypes.getOrNull(1)?.isArray == true
-        } ?: return false
+        val method = shaderMethods.get(runtimeShader.javaClass, "setFloatUniform") ?: return false
         return runCatching {
             method.isAccessible = true
             method.invoke(
@@ -1510,12 +1513,7 @@ object IslandOuterGlowHook : BaseHook() {
     }
 
     private fun setRuntimeShaderFloat(runtimeShader: Any, uniform: String, value: Float): Boolean {
-        val method = (runtimeShader.javaClass.methods + runtimeShader.javaClass.declaredMethods).firstOrNull {
-            it.name == "setFloatUniform" &&
-                    it.parameterCount == 2 &&
-                    it.parameterTypes.getOrNull(0) == String::class.java &&
-                    it.parameterTypes.getOrNull(1)?.isArray == true
-        } ?: return false
+        val method = shaderMethods.get(runtimeShader.javaClass, "setFloatUniform") ?: return false
         return runCatching {
             method.isAccessible = true
             method.invoke(runtimeShader, uniform, floatArrayOf(value))

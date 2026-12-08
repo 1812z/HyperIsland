@@ -14,14 +14,16 @@ internal class WeakMemberCache<T : Member>(
 
     init { require(maxClasses > 0 && maxMembers > 0) }
 
+    fun get(type: Class<*>, name: String): T? = get(type, name, resolve)
+
     @Synchronized
-    fun get(type: Class<*>, name: String): T? {
+    fun get(type: Class<*>, name: String, resolveMissing: (Class<*>, String) -> T?): T? {
         var members = classes[type]
         if (members != null && members.containsKey(name)) {
             val reference = members[name] ?: return null
             reference.get()?.let { return it }
         }
-        val result = resolve(type, name)
+        val result = resolveMissing(type, name)
         if (members == null) {
             if (classes.size >= maxClasses) classes.keys.iterator().also { it.next(); it.remove() }
             members = LinkedHashMap()

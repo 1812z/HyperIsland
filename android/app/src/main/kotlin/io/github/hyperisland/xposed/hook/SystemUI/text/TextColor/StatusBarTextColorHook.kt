@@ -44,7 +44,7 @@ object StatusBarTextColorHook : BaseHook() {
     )
     private val dispatcherReceivers = Collections.synchronizedMap(WeakHashMap<Any, Any>())
     private val dispatcherFields = Collections.synchronizedMap(
-        WeakHashMap<Class<*>, DispatcherFields>()
+        WeakHashMap<Class<*>, WeakReference<DispatcherFields>>()
     )
 
     @Volatile private var activeDispatcher = WeakReference<Any>(null)
@@ -217,7 +217,8 @@ object StatusBarTextColorHook : BaseHook() {
 
     private fun captureDispatcherFields(dispatcher: Any) {
         activeDispatcher = WeakReference(dispatcher)
-        val fields = dispatcherFields.getOrPut(dispatcher.javaClass) {
+        val type = dispatcher.javaClass
+        val fields = dispatcherFields[type]?.get() ?: run {
             DispatcherFields(
                 findField(dispatcher.javaClass, "mTintAreas"),
                 findField(dispatcher.javaClass, "mDarkIntensity"),
@@ -225,7 +226,11 @@ object StatusBarTextColorHook : BaseHook() {
                 findField(dispatcher.javaClass, "mLightModeIconColorSingleTone"),
                 findField(dispatcher.javaClass, "mDarkModeIconColorSingleTone"),
                 findField(dispatcher.javaClass, "mUseTint"),
-            )
+            ).also {
+                synchronized(dispatcherFields) {
+                    if (dispatcherFields.size < 64) dispatcherFields[type] = WeakReference(it)
+                }
+            }
         }
         runCatching {
             tintAreas = asRectList(fields.tintAreas?.get(dispatcher), tintAreas)

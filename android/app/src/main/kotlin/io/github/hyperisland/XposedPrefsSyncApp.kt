@@ -13,6 +13,8 @@ import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * 自定义 Application，负责将 Compose 端写入的兼容 SharedPreferences 镜像同步到
@@ -33,9 +35,14 @@ class XposedPrefsSyncApp : Application(), XposedServiceHelper.OnServiceListener 
     private var xposedService: XposedService? = null
 
     private val syncLock = Any()
+    private val syncExecutor = Executors.newSingleThreadScheduledExecutor()
+    private val pendingKeys = linkedSetOf<String>()
+    private var fullSyncPending = false
+    private var syncScheduled = false
+    private var syncRetries = 0
 
-    private val configPrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
-        syncKeyToRemote(prefs, key)
+    private val configPrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        enqueueSync(key)
         if (Application.getProcessName() == packageName && (key == null || key in petNotificationKeys)) {
             PetIslandNotification.refresh(this)
         }
@@ -66,58 +73,85 @@ class XposedPrefsSyncApp : Application(), XposedServiceHelper.OnServiceListener 
         configPrefs.unregisterOnSharedPreferenceChangeListener(configPrefsListener)
         xposedService = null
         ServiceState.markNotReady()
+        syncExecutor.shutdownNow()
         super.onTerminate()
     }
 
     // ── XposedService 回调 ────────────────────────────────────────────────────
 
     override fun onServiceBind(service: XposedService) {
-        xposedService = service
+        synchronized(syncLock) { xposedService = service }
         ServiceState.markReady(service.apiVersion, service.frameworkName, service.frameworkVersion)
         Log.d(TAG, "XposedService bound, syncing sharded prefs")
-        syncAllToRemote(service)
+        enqueueSync(null)
         ServiceState.notifyReady()
     }
 
     override fun onServiceDied(service: XposedService) {
-        xposedService = null
+        synchronized(syncLock) {
+            if (xposedService !== service) return
+            xposedService = null
+        }
         ServiceState.markNotReady()
         Log.d(TAG, "XposedService died")
     }
 
     // ── 同步实现 ──────────────────────────────────────────────────────────────
 
-    /** 单个 key 变更时，增量同步到 RemotePreferences。 */
-    private fun syncKeyToRemote(prefs: SharedPreferences, key: String?) {
-        val service = xposedService ?: return
-        syncToRemote(service, prefs, key)
-    }
-
-    /** Service 刚绑定时，仅在配置摘要变化后按分组差异同步。 */
-    private fun syncAllToRemote(service: XposedService) {
-        syncToRemote(service, configPrefs, key = null)
-    }
-
-    private fun syncToRemote(service: XposedService, sourcePrefs: SharedPreferences, key: String?) {
+    private fun enqueueSync(key: String?) {
+        if (key != null && !shouldSyncKey(key)) return
         synchronized(syncLock) {
-            try {
-                if (key == null) {
-                    syncAllIfChanged(service, sourcePrefs)
-                } else {
-                    if (!shouldSyncKey(key)) return
-                    invalidateRemoteDigest(service)
-                    val remote = service.getRemotePreferences(remotePrefsNameForKey(key))
-                    val editor = remote.edit() ?: error("remote editor unavailable")
-                    check(writeValue(editor, key, sourcePrefs.all[key])) {
-                        "unsupported preference value for $key"
+            if (xposedService == null || syncExecutor.isShutdown) return
+            if (key == null) fullSyncPending = true else pendingKeys += key
+            syncRetries = 0
+            scheduleSyncLocked(delayMillis = 20L)
+        }
+    }
+
+    private fun scheduleSyncLocked(delayMillis: Long) {
+        if (syncScheduled || syncExecutor.isShutdown) return
+        syncScheduled = true
+        syncExecutor.schedule(::flushRemotePrefs, delayMillis, TimeUnit.MILLISECONDS)
+    }
+
+    private fun flushRemotePrefs() {
+        val batch = synchronized(syncLock) {
+            syncScheduled = false
+            val service = xposedService
+            val keys = pendingKeys.toList()
+            pendingKeys.clear()
+            val full = fullSyncPending
+            fullSyncPending = false
+            service?.let { Triple(it, full, keys) }
+        } ?: return
+        val (service, full, keys) = batch
+        try {
+            if (full) {
+                syncAllIfChanged(service, configPrefs)
+            } else if (keys.isNotEmpty()) {
+                val source = configPrefs.all
+                invalidateRemoteDigest(service)
+                for ((name, group) in keys.groupBy(::remotePrefsNameForKey)) {
+                    if (xposedService !== service) return
+                    val editor = service.getRemotePreferences(name).edit()
+                        ?: error("remote editor unavailable for $name")
+                    for (key in group) {
+                        check(writeValue(editor, key, source[key])) { "unsupported preference value for $key" }
                     }
-                    check(editor.commit()) { "remote commit failed for $key" }
-                    Log.d(TAG, "synced key=$key to remote prefs")
+                    check(editor.commit()) { "remote commit failed for $name" }
                 }
-            } catch (e: Exception) {
-                val scope = if (key == null) "all" else key
-                Log.w(TAG, "syncToRemote failed (key=$scope): ${e.message}")
             }
+        } catch (e: Exception) {
+            synchronized(syncLock) {
+                if (xposedService === service) {
+                    fullSyncPending = true
+                    if (syncRetries < 3) {
+                        syncRetries++
+                        scheduleSyncLocked(delayMillis = 500L * syncRetries)
+                    }
+                }
+            }
+            Log.w(TAG, "Remote preferences sync failed", e)
         }
     }
 
@@ -208,9 +242,11 @@ class XposedPrefsSyncApp : Application(), XposedServiceHelper.OnServiceListener 
         val grouped = source.entries.groupBy({ remotePrefsNameForKey(it.key) }, { it })
         var changedGroups = 0
         for (prefsName in allRemotePrefsNames()) {
+            if (xposedService !== service) return
             val entries = grouped[prefsName].orEmpty()
             if (syncGroupDiff(service, prefsName, entries)) changedGroups++
         }
+        if (xposedService !== service) return
         updateRemoteDigest(service, digest)
         Log.d(TAG, "diff sync done: ${source.size} keys, $changedGroups changed groups")
     }

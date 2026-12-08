@@ -1,5 +1,6 @@
 package io.github.hyperisland.xposed.hook.SystemUI.SoftGlass
 
+import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.SystemUiReflection.findMethod
 import io.github.hyperisland.xposed.diagnostics.profiledHook
 import io.github.hyperisland.xposed.diagnostics.IslandPerformanceMonitor
 import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.lifecycle.IslandStateResolver
@@ -77,9 +78,6 @@ internal object SoftGlassController {
     )
     private val retirements = WeakHashMap<View, Retirement>()
     private val appliedWindowRadii = Collections.synchronizedMap(WeakHashMap<View, Int>())
-    private val samplingGetters = WeakMemberCache<Method>(maxClasses = 32, maxMembers = 4) { type, name ->
-        findMethod(type, name)
-    }
     private val samplingFields = WeakMemberCache<Field>(maxClasses = 32, maxMembers = 8) { type, name ->
         runCatching { type.getDeclaredField(name).apply { isAccessible = true } }.getOrNull()
     }
@@ -753,7 +751,7 @@ internal object SoftGlassController {
     }
 
     private fun samplingValue(root: View, name: String): Any? = runCatching {
-        samplingGetters.get(root.javaClass, name)?.invoke(root)
+        findMethod(root.javaClass, name)?.invoke(root)
     }.getOrNull()
 
     private fun nativeSamplingState(root: View): Map<String, Any?> {
@@ -1043,15 +1041,4 @@ internal object SoftGlassController {
         }
     }
 
-    private fun findMethod(clazz: Class<*>, name: String, vararg types: Class<*>): Method? {
-        runCatching { return clazz.getMethod(name, *types).apply { isAccessible = true } }
-        var current: Class<*>? = clazz
-        while (current != null) {
-            runCatching {
-                return current.getDeclaredMethod(name, *types).apply { isAccessible = true }
-            }
-            current = current.superclass
-        }
-        return null
-    }
 }

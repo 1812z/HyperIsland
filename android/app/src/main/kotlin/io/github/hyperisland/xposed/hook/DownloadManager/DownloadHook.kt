@@ -1,5 +1,6 @@
 package io.github.hyperisland.xposed.hook
 
+import io.github.hyperisland.xposed.utils.WeakMemberCache
 import android.app.Notification
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
@@ -25,21 +26,22 @@ object DownloadHook : BaseHook() {
 
     var extrasField: Field? = null
 
-    private val processedNotifications = mutableMapOf<String, NotificationInfo>()
-    private val downloadIdMap = mutableMapOf<Long, String>()
+    private val processedNotifications = LinkedHashMap<String, NotificationInfo>()
+    private val notificationFields = WeakMemberCache<Field> { type, name ->
+        runCatching { type.getDeclaredField(name).apply { isAccessible = true } }.getOrNull()
+    }
     private val iconGenerationCounter = AtomicLong()
     private val iconGenerationLock = Any()
     private val iconGenerationByItem = WeakHashMap<Any, Pair<String, Long>>()
     private val latestIconGenerationByKey = LinkedHashMap<String, Long>()
 
-    data class NotificationInfo(
-        var lastProgress: Int,
-        var lastProcessTime: Long,
-        var appName: String,
-        var downloadId: Long = -1L
+    private data class NotificationInfo(
+        val progress: Int,
+        val paused: Boolean,
+        val complete: Boolean,
+        val downloadId: Long,
+        val updatedAt: Long,
     )
-
-    val notifSnapshots = mutableMapOf<String, InProcessController.DownloadNotifSnapshot>()
 
     /**
      * Xiaomi loads URL icons asynchronously while reusing the same notification tag/id. Record a
@@ -230,33 +232,30 @@ object DownloadHook : BaseHook() {
 
             // 以下快照更新保留去重，避免频繁写入
             val key = "${pkg}_${tag ?: "null"}_$id"
-            val now = System.currentTimeMillis()
-            var isNew = false
-            val info = processedNotifications.getOrPut(key) { isNew = true; NotificationInfo(progress, now, appName, downloadId) }
-            if (!isNew && info.lastProgress == progress) return
-            info.lastProgress = progress; info.lastProcessTime = now; info.appName = appName
-            if (downloadId > 0) { info.downloadId = downloadId; downloadIdMap[downloadId] = pkg }
-            processedNotifications.entries.removeIf { now - it.value.lastProcessTime > 10000 }
-
-            log(module) { "[Notify] $appName | $fileName | $progress% | paused=$isPaused | notifId=$id | tag=$tag | downloadId=$downloadId" }
-
-            val snapshotKey = "${tag}_$id"
-            if (isComplete) {
-                notifSnapshots.remove(snapshotKey)
-            } else {
-                val snapshot = InProcessController.DownloadNotifSnapshot(
-                    notifId = id, notifTag = tag,
-                    channelId = notif.channelId ?: "download",
-                    fileName = fileName, progress = progress,
-                    downloadId = downloadId, isMultiFile = isMultiFile,
-                    packageName = pkg,
-                    taskIcon = taskIcon,
-                    downloadIdReliable = extractedDownloadId != null,
-                )
-                notifSnapshots[snapshotKey] = snapshot
-                InProcessController.lastDownloadSnapshot = snapshot
+            val now = android.os.SystemClock.elapsedRealtime()
+            synchronized(processedNotifications) {
+                processedNotifications.entries.removeIf { now - it.value.updatedAt > 10_000L }
+                val previous = processedNotifications.remove(key)
+                val next = NotificationInfo(progress, isPaused, isComplete, downloadId, now)
+                processedNotifications[key] = next
+                if (processedNotifications.size > 128) {
+                    processedNotifications.keys.iterator().also { it.next(); it.remove() }
+                }
+                if (previous?.copy(updatedAt = now) == next) return
+                if (!isComplete) {
+                    val snapshot = InProcessController.DownloadNotifSnapshot(
+                        notifId = id, notifTag = tag,
+                        channelId = notif.channelId ?: "download",
+                        fileName = fileName, progress = progress,
+                        downloadId = downloadId, isMultiFile = isMultiFile,
+                        packageName = pkg,
+                        taskIcon = taskIcon,
+                        downloadIdReliable = extractedDownloadId != null,
+                    )
+                    InProcessController.lastDownloadSnapshot = snapshot
+                }
             }
-
+            log(module) { "[Notify] $appName | $fileName | $progress% | paused=$isPaused | notifId=$id | tag=$tag | downloadId=$downloadId" }
         } catch (e: Throwable) {
             logError(module, "handleNotification error: ${e.message}")
         }
@@ -343,14 +342,13 @@ object DownloadHook : BaseHook() {
                         try {
                             val bitmap = chain.args.firstOrNull { it is Bitmap } as? Bitmap
                             val item = chain.args.firstOrNull { arg ->
-                                arg?.javaClass?.declaredFields?.any { it.name == "mBuilder" } == true
+                                arg != null && notificationFields.get(arg.javaClass, "mBuilder") != null
                             }
                             if (!isLatestIconGeneration(item)) {
                                 shouldProceed = false
                                 log(module) { "Ignored stale Download Manager icon callback" }
                             }
-                            val builder = item?.javaClass?.getDeclaredField("mBuilder")?.let { field ->
-                                field.isAccessible = true
+                            val builder = item?.let { notificationFields.get(it.javaClass, "mBuilder") }?.let { field ->
                                 field.get(item) as? Notification.Builder
                             }
                             val context = HookUtils.getContext(classLoader)
@@ -418,19 +416,17 @@ object DownloadHook : BaseHook() {
                         val context = chain.args.firstOrNull { it is android.content.Context }
                             as? android.content.Context
                         val task = chain.args.firstOrNull { arg ->
-                            arg?.javaClass?.declaredFields?.any { it.name == "downloadId" } == true
+                            arg != null && notificationFields.get(arg.javaClass, "downloadId") != null
                         }
                         val downloadId = try {
-                            task?.javaClass?.getDeclaredField("downloadId")?.let { field ->
-                                field.isAccessible = true
+                            task?.let { notificationFields.get(it.javaClass, "downloadId") }?.let { field ->
                                 (field.get(task) as? Number)?.toLong() ?: -1L
                             } ?: -1L
                         } catch (_: Throwable) {
                             -1L
                         }
                         val title = try {
-                            task?.javaClass?.getDeclaredField("title")?.let { field ->
-                                field.isAccessible = true
+                            task?.let { notificationFields.get(it.javaClass, "title") }?.let { field ->
                                 field.get(task) as? String
                             }
                         } catch (_: Throwable) {

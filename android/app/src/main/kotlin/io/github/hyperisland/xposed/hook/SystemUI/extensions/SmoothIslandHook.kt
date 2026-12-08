@@ -9,6 +9,8 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -24,7 +26,6 @@ import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
 import java.util.LinkedHashMap
 import java.util.WeakHashMap
-import kotlin.math.abs
 import kotlin.math.min
 
 /**
@@ -53,26 +54,17 @@ object SmoothIslandHook : BaseHook() {
         "com.android.systemui.statusbar.notification.DynamicIslandWindowAnimController\$updateFakeViewOutline\$1",
         "com.android.systemui.statusbar.notification.mediaisland.MiuiIslandMediaViewHolder\$Companion\$create\$1\$1",
         // HyperOS 4 dynamic-island plugin. The main container provider is R8-inlined,
-        // so it is still covered by the scoped Outline hook below.
+        // so the View provider setter also wraps providers from the island packages.
         "miui.systemui.dynamicisland.window.content.DynamicIslandContentFakeView\$updateExpandViewBlur\$1\$1",
         "miui.systemui.dynamicisland.window.content.DynamicIslandContentView\$updateExpandViewBlur\$1\$1",
     )
-    private val dynamicIslandCallers = listOf("dynamicisland", "mediaisland")
-    private val excludedOutlineCallers = listOf(
-        "footerview",
-        "footerviewbutton",
-        "notificationstackscrolllayout",
-        "notif_footer",
-    )
-
     private val pathCache = object : LinkedHashMap<ShapeKey, Path>(MAX_PATH_CACHE_SIZE, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ShapeKey, Path>?): Boolean {
             return size > MAX_PATH_CACHE_SIZE
         }
     }
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val capturedOutlineRects = java.util.Collections.synchronizedMap(WeakHashMap<View, Rect>())
-    private val activeOutlineTarget = ThreadLocal<View?>()
-    private val installingOs4OutlineProvider = ThreadLocal<Boolean>()
     private val fillPaint = ThreadLocal.withInitial {
         Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     }
@@ -88,7 +80,6 @@ object SmoothIslandHook : BaseHook() {
 
     @Volatile private var enabled = false
     @Volatile private var smoothing = DEFAULT_SMOOTHING
-    @Volatile private var outlineHooked = false
     @Volatile private var outlineLifecycleHooked = false
     @Volatile private var pluginHooksInstalled = false
     @Volatile private var os4OfficialSmoothMode = false
@@ -106,16 +97,21 @@ object SmoothIslandHook : BaseHook() {
 
     override fun onConfigChanged() {
         val wasEnabled = enabled
+        val oldSmoothing = smoothing
         loadConfig()
+        if (enabled == wasEnabled && smoothing == oldSmoothing) return
         synchronized(pathCache) { pathCache.clear() }
-        if (wasEnabled && !enabled) restoreOfficialSmoothCorners()
+        mainHandler.post {
+            if (!enabled) restoreOfficialSmoothCorners()
+            synchronized(capturedOutlineRects) { capturedOutlineRects.keys.toList() }
+                .forEach(View::invalidateOutline)
+        }
     }
 
     override fun onInit(module: XposedModule, param: PackageLoadedParam) {
         if (param.packageName != "com.android.systemui") return
         loadConfig()
         if (!enabled) return
-        hookOutlineRoundRect(module)
         hookViewOutlineLifecycle(module)
         hookTargetOutlineProviders(module, param.defaultClassLoader)
         HookUtils.hookDynamicClassLoaders(module, ClassLoader.getSystemClassLoader()) { classLoader ->
@@ -125,105 +121,27 @@ object SmoothIslandHook : BaseHook() {
         hookPlugin(module, param.defaultClassLoader)
     }
 
-    private fun hookOutlineRoundRect(module: XposedModule) {
-        if (outlineHooked) return
-        try {
-            val method = Outline::class.java.getDeclaredMethod(
-                "setRoundRect",
-                Int::class.javaPrimitiveType!!,
-                Int::class.javaPrimitiveType!!,
-                Int::class.javaPrimitiveType!!,
-                Int::class.javaPrimitiveType!!,
-                Float::class.javaPrimitiveType!!,
-            )
-            module.profiledHook("SmoothIslandHook", method).intercept { chain ->
-                if (!enabled) return@intercept chain.proceed()
-                val left = chain.args.getOrNull(0) as? Int ?: return@intercept chain.proceed()
-                val top = chain.args.getOrNull(1) as? Int ?: return@intercept chain.proceed()
-                val right = chain.args.getOrNull(2) as? Int ?: return@intercept chain.proceed()
-                val bottom = chain.args.getOrNull(3) as? Int ?: return@intercept chain.proceed()
-                val radius = chain.args.getOrNull(4) as? Float ?: return@intercept chain.proceed()
-                val height = (bottom - top).toFloat()
-                val clampedRadius = min(radius, height / 2f)
-                val dynamicIslandCall = isDynamicIslandOutlineCall()
-                val target = activeOutlineTarget.get()
-                if (dynamicIslandCall && target != null && right > left && bottom > top) {
-                    capturedOutlineRects[target] = Rect(left, top, right, bottom)
-                }
-                if (
-                    height > 10f &&
-                    right > left &&
-                    clampedRadius >= MIN_SMOOTH_RADIUS &&
-                    clampedRadius >= (height / 2f) - CAPSULE_RADIUS_TOLERANCE &&
-                    dynamicIslandCall
-                ) {
-                    if (os4OfficialSmoothMode) disableOfficialSmoothCorner(target)
-                    (chain.thisObject as? Outline)?.setPath(
-                        createSmoothPath(
-                            left.toFloat(),
-                            top.toFloat(),
-                            right.toFloat(),
-                            bottom.toFloat(),
-                            clampedRadius,
-                        ),
-                    )
-                    null
-                } else {
-                    chain.proceed()
-                }
-            }
-            outlineHooked = true
-            log(module) { "hooked Outline.setRoundRect" }
-        } catch (e: Throwable) {
-            logError(module, "hookOutlineRoundRect failed: ${e.message}")
-        }
-    }
-
     private fun hookViewOutlineLifecycle(module: XposedModule) {
         if (outlineLifecycleHooked) return
-        try {
-            val invalidateOutline = View::class.java.getDeclaredMethod("invalidateOutline")
-            module.profiledHook("SmoothIslandHook", invalidateOutline).intercept { chain ->
-                withActiveOutlineTarget(chain.thisObject as? View) { chain.proceed() }
-            }
-        } catch (_: Throwable) {
-        }
-        try {
-            val setOutlineProvider = View::class.java.getDeclaredMethod(
-                "setOutlineProvider",
-                ViewOutlineProvider::class.java,
-            )
-            module.profiledHook("SmoothIslandHook", setOutlineProvider).intercept { chain ->
-                val view = chain.thisObject as? View
-                val provider = chain.args.getOrNull(0) as? ViewOutlineProvider
-                val result = withActiveOutlineTarget(view) { chain.proceed() }
-                if (
-                    enabled &&
-                    os4OfficialSmoothMode &&
-                    installingOs4OutlineProvider.get() != true &&
-                    view != null &&
-                    provider != null &&
-                    provider !is Os4SmoothOutlineProvider &&
-                    isDynamicIslandOutlineCall()
-                ) {
-                    val original = CornerOutlineOverrides.unwrapAll(provider)
-                    if (original !is Os4SmoothOutlineProvider) installOs4OutlineProvider(view, original)
-                }
-                result
-            }
-        } catch (_: Throwable) {
+        val setter = View::class.java.getDeclaredMethod("setOutlineProvider", ViewOutlineProvider::class.java)
+        module.profiledHook("SmoothIslandHook", setter).intercept { chain ->
+            if (!enabled) return@intercept chain.proceed()
+            val provider = chain.args.getOrNull(0) as? ViewOutlineProvider ?: return@intercept chain.proceed()
+            if (provider is SmoothOutlineProvider) return@intercept chain.proceed()
+            val original = CornerOutlineOverrides.unwrapAll(provider)
+            if (original is SmoothOutlineProvider || original.javaClass in hookedProviderClasses ||
+                !isIslandOutlineProvider(original)
+            ) return@intercept chain.proceed()
+            chain.proceed(arrayOf(SmoothOutlineProvider(provider)))
         }
         outlineLifecycleHooked = true
     }
 
-    private inline fun <T> withActiveOutlineTarget(target: View?, block: () -> T): T {
-        val previousTarget = activeOutlineTarget.get()
-        activeOutlineTarget.set(target)
-        return try {
-            block()
-        } finally {
-            if (previousTarget == null) activeOutlineTarget.remove() else activeOutlineTarget.set(previousTarget)
-        }
+    private fun isIslandOutlineProvider(provider: ViewOutlineProvider): Boolean {
+        val name = provider.javaClass.name
+        return name.startsWith("miui.systemui.dynamicisland.") ||
+            name.startsWith("com.android.systemui.statusbar.notification.DynamicIsland") ||
+            name.startsWith("com.android.systemui.statusbar.notification.mediaisland.")
     }
 
     private fun hookTargetOutlineProviders(module: XposedModule, classLoader: ClassLoader) {
@@ -234,11 +152,9 @@ object SmoothIslandHook : BaseHook() {
                 val method = clazz.getDeclaredMethod("getOutline", View::class.java, Outline::class.java)
                 module.profiledHook("SmoothIslandHook", method).intercept { chain ->
                     val target = chain.args.getOrNull(0) as? View
-                    withActiveOutlineTarget(target) {
-                        val result = chain.proceed()
-                        if (enabled) overrideOutlineIfCapsule(target, chain.args.getOrNull(1) as? Outline)
-                        result
-                    }
+                    val result = chain.proceed()
+                    if (enabled) overrideOutlineIfCapsule(target, chain.args.getOrNull(1) as? Outline)
+                    result
                 }
                 log(module) { "hooked $className.getOutline" }
             } catch (_: Throwable) {
@@ -276,9 +192,16 @@ object SmoothIslandHook : BaseHook() {
     private fun overrideOutlineIfCapsule(target: View?, outline: Outline?): Boolean {
         if (outline == null) return false
         val bounds = Rect()
-        if (outline.getRect(bounds) && bounds.height() > 10) {
+        if (outline.getRect(bounds) && !bounds.isEmpty) {
+            if (target != null) synchronized(capturedOutlineRects) {
+                if (capturedOutlineRects.size < 128 || target in capturedOutlineRects) {
+                    capturedOutlineRects[target] = bounds
+                }
+            }
             val height = bounds.height()
-            if (abs(outline.radius - (height / 2f)) <= 1.5f) {
+            if (height > 10 && outline.radius >= MIN_SMOOTH_RADIUS &&
+                outline.radius >= height / 2f - CAPSULE_RADIUS_TOLERANCE
+            ) {
                 if (os4OfficialSmoothMode) disableOfficialSmoothCorner(target)
                 outline.setPath(
                     createSmoothPath(
@@ -301,22 +224,12 @@ object SmoothIslandHook : BaseHook() {
      * Wrap SystemUI's provider so its geometry/RenderNode side effects stay intact,
      * then disable only that View's official smooth flag and replace capsule outlines.
      */
-    private class Os4SmoothOutlineProvider(
+    private class SmoothOutlineProvider(
         private val delegate: ViewOutlineProvider,
     ) : ViewOutlineProvider() {
         override fun getOutline(view: View, outline: Outline) {
             delegate.getOutline(view, outline)
             if (enabled) overrideOutlineIfCapsule(view, outline)
-        }
-    }
-
-    private fun installOs4OutlineProvider(view: View, provider: ViewOutlineProvider) {
-        installingOs4OutlineProvider.set(true)
-        try {
-            view.outlineProvider = Os4SmoothOutlineProvider(provider)
-            view.invalidateOutline()
-        } finally {
-            installingOs4OutlineProvider.remove()
         }
     }
 
@@ -403,16 +316,6 @@ object SmoothIslandHook : BaseHook() {
         ).toPath()
         synchronized(pathCache) { pathCache[key] = generated }
         return generated
-    }
-
-    private fun isDynamicIslandOutlineCall(): Boolean {
-        var matched = false
-        Thread.currentThread().stackTrace.forEach { frame ->
-            val name = frame.className.lowercase()
-            if (excludedOutlineCallers.any { name.contains(it) }) return false
-            if (dynamicIslandCallers.any { name.contains(it) }) matched = true
-        }
-        return matched
     }
 
     private fun drawSmoothIsland(view: Any, canvas: Canvas): Boolean {

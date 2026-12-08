@@ -19,6 +19,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -62,7 +63,24 @@ object IslandDataManager {
     @Volatile private var lastNetworkSample: NetworkSample? = null
     @Volatile private var lastWeatherRefreshAt = 0L
     @Volatile private var lastCpuTimes: CpuTimes? = null
-    @Volatile private var notifyScheduled = false
+    private val notifyScheduled = AtomicBoolean()
+    private val pendingSamples = ConcurrentHashMap.newKeySet<String>()
+    private val sampleHandler by lazy {
+        Handler(HandlerThread("HyperIslandMetrics").apply { start() }.looper)
+    }
+    @Volatile private var actualRefreshRate = "0Hz"
+    private var lastActualRefreshRateAt = 0L
+
+    private fun requestSample(key: String, sample: () -> Unit) {
+        if (!pendingSamples.add(key)) return
+        sampleHandler.post {
+            try {
+                runCatching(sample)
+            } finally {
+                pendingSamples.remove(key)
+            }
+        }
+    }
     @Volatile private var weatherRefreshScheduled = false
     private val listeners = ConcurrentHashMap.newKeySet<() -> Unit>()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -76,6 +94,7 @@ object IslandDataManager {
         appContext = ctx
     }
 
+    @Synchronized
     fun cacheBatteryStatus(status: Any?, modes: Set<String>) {
         runCatching {
             if (MODE_LEVEL !in modes) return
@@ -86,6 +105,7 @@ object IslandDataManager {
         }
     }
 
+    @Synchronized
     fun cacheBatteryBundle(bundle: Bundle?, modes: Set<String>) {
         runCatching {
             if (bundle == null) return
@@ -146,7 +166,13 @@ object IslandDataManager {
     fun devicePanelSnapshot(): DevicePanelSnapshot {
         format(MODE_CPU_USAGE)
         format(MODE_MEMORY_USAGE)
-        val info = resolveDeviceInfo()
+        requestSample("deviceInfo") {
+            if (deviceInfo == null) {
+                resolveDeviceInfo()
+                scheduleNotifyListeners()
+            }
+        }
+        val info = deviceInfo ?: DeviceInfoSnapshot(Build.MANUFACTURER, Build.MODEL, Build.HARDWARE)
         return DevicePanelSnapshot(
             manufacturer = info.manufacturer,
             model = info.model,
@@ -175,71 +201,71 @@ object IslandDataManager {
         return runCatching {
             when (mode) {
                 MODE_POWER -> {
-                    refreshBattery(needCurrent = true, needVoltage = true)
+                    requestSample("batteryPower") { refreshBattery(needCurrent = true, needVoltage = true) }
                     battery.powerWatt()?.let { String.format(Locale.US, "%.1fW", it) }
                 }
                 MODE_VOLTAGE -> {
-                    refreshBattery(needVoltage = true)
+                    requestSample("batteryVoltage") { refreshBattery(needVoltage = true) }
                     battery.voltageMilliVolt?.let { trimNumber(it / 1000.0, 2) + "V" }
                 }
                 MODE_CURRENT -> {
-                    refreshBattery(needCurrent = true)
+                    requestSample("batteryCurrent") { refreshBattery(needCurrent = true) }
                     battery.currentMicroAmp?.let { trimNumber(abs(it) / 1000000.0, 2) + "A" }
                 }
                 MODE_LEVEL -> {
-                    refreshBattery(needBroadcast = true)
+                    requestSample("batteryStatus") { refreshBattery(needBroadcast = true) }
                     battery.levelText?.let { "$it%" }
                 }
                 MODE_TEMPERATURE -> {
-                    refreshBattery(needBroadcast = true)
+                    requestSample("batteryStatus") { refreshBattery(needBroadcast = true) }
                     battery.temperatureCentiCelsius?.let { trimNumber(it / 10.0, 1) + "°C" }
                 }
                 MODE_CPU_USAGE -> {
-                    refreshCpuUsage()
+                    requestSample("CpuUsage", ::refreshCpuUsage)
                     cpu.usagePercent?.let { trimNumber(it, 0) + "%" }
                 }
                 MODE_MEMORY_USAGE -> {
-                    refreshMemory()
+                    requestSample("Memory", ::refreshMemory)
                     memory.usagePercent()?.let { trimNumber(it, 0) + "%" }
                 }
                 MODE_MEMORY_USED -> {
-                    refreshMemory()
+                    requestSample("Memory", ::refreshMemory)
                     memory.usedKb?.let { formatBytesFromKb(it) }
                 }
                 MODE_MEMORY_TOTAL -> {
-                    refreshMemory()
+                    requestSample("Memory", ::refreshMemory)
                     memory.totalKb?.let { formatBytesFromKb(it) }
                 }
                 MODE_CPU_TEMPERATURE -> {
-                    refreshCpuTemperature()
+                    requestSample("CpuTemperature", ::refreshCpuTemperature)
                     cpu.temperatureMilliCelsius?.let { formatTemperatureMilliCelsius(it) }
                 }
                 MODE_GPU_USAGE -> {
-                    refreshGpuUsage()
+                    requestSample("GpuUsage", ::refreshGpuUsage)
                     gpu.usagePercent?.let { trimNumber(it, 0) + "%" }
                 }
                 MODE_GPU_FREQUENCY -> {
-                    refreshGpuFrequency()
+                    requestSample("GpuFrequency", ::refreshGpuFrequency)
                     gpu.frequencyHz?.let { formatFrequencyHz(it) }
                 }
                 MODE_NETWORK_DOWNLOAD -> {
-                    refreshNetwork()
+                    requestSample("Network", ::refreshNetwork)
                     formatBytesPerSecond(network.downloadBytesPerSecond)
                 }
                 MODE_NETWORK_UPLOAD -> {
-                    refreshNetwork()
+                    requestSample("Network", ::refreshNetwork)
                     formatBytesPerSecond(network.uploadBytesPerSecond)
                 }
                 MODE_NETWORK_SPEED -> {
-                    refreshNetwork()
+                    requestSample("Network", ::refreshNetwork)
                     formatBytesPerSecond(network.downloadBytesPerSecond + network.uploadBytesPerSecond)
                 }
                 MODE_NETWORK_RECEIVED -> {
-                    refreshNetwork()
+                    requestSample("Network", ::refreshNetwork)
                     network.receivedBytes?.let(::formatBytes)
                 }
                 MODE_NETWORK_SENT -> {
-                    refreshNetwork()
+                    requestSample("Network", ::refreshNetwork)
                     network.sentBytes?.let(::formatBytes)
                 }
                 else -> null
@@ -287,7 +313,10 @@ object IslandDataManager {
                 "{weather.condition}" -> weather.condition
                 "{weather.temperature}" -> weather.temperature
                 "{display.refreshRate}" -> formatDisplayRefreshRate()
-                "{display.actualRefreshRate}" -> formatActualDisplayRefreshRate()
+                "{display.actualRefreshRate}" -> {
+                    requestSample("display", ::refreshActualDisplayRate)
+                    actualRefreshRate
+                }
                 "{device.manufacturer}" -> resolveDeviceInfo().manufacturer
                 "{device.model}" -> resolveDeviceInfo().model
                 "{device.name}" -> resolveDeviceInfo().displayName
@@ -312,7 +341,17 @@ object IslandDataManager {
         return refreshRate.roundToInt().toString() + "Hz"
     }
 
-    private fun formatActualDisplayRefreshRate(): String {
+    private fun refreshActualDisplayRate() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastActualRefreshRateAt < DATA_REFRESH_INTERVAL_MS) return
+        lastActualRefreshRateAt = now
+        val next = readActualDisplayRefreshRate()
+        if (next == actualRefreshRate) return
+        actualRefreshRate = next
+        scheduleNotifyListeners()
+    }
+
+    private fun readActualDisplayRefreshRate(): String {
         for (file in displayRefreshRateFiles) {
             val raw = readTextFile(file) ?: continue
             val refreshRate = NUMBER_PATTERN.find(raw)?.value?.toDoubleOrNull()
@@ -376,6 +415,7 @@ object IslandDataManager {
         }
     }.getOrNull()
 
+    @Synchronized
     private fun updateBatterySnapshot(intent: Intent) {
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).takeIf { it > 0 } ?: 100
@@ -407,10 +447,9 @@ object IslandDataManager {
     }
 
     private fun scheduleNotifyListeners() {
-        if (notifyScheduled) return
-        notifyScheduled = true
+        if (!notifyScheduled.compareAndSet(false, true)) return
         mainHandler.postDelayed({
-            notifyScheduled = false
+            notifyScheduled.set(false)
             listeners.forEach { listener -> runCatching { listener() } }
         }, NOTIFY_INTERVAL_MS)
     }
@@ -445,25 +484,27 @@ object IslandDataManager {
         if (refreshCurrent) lastBatteryCurrentRefreshAt = now
         if (refreshVoltage) lastBatteryVoltageRefreshAt = now
 
-        val old = battery
         val sysfs = readSysfsBatterySnapshot(refreshCurrent, refreshVoltage)
         val managerCurrent = if (refreshCurrent && sysfs.currentMicroAmp == null) {
             readBatteryManagerCurrent(context)
         } else {
             null
         }
-        setBattery(
-            old.copy(
-                voltageMilliVolt = sysfs.voltageMilliVolt ?: old.voltageMilliVolt,
-                voltageSource = sysfs.voltageSource ?: old.voltageSource,
-                currentMicroAmp = sysfs.currentMicroAmp ?: managerCurrent ?: old.currentMicroAmp,
-                currentSource = when {
-                    sysfs.currentMicroAmp != null -> sysfs.currentSource
-                    managerCurrent != null -> "BatteryManager"
-                    else -> old.currentSource
-                },
-            ),
-        )
+        synchronized(this) {
+            val old = battery
+            setBattery(
+                old.copy(
+                    voltageMilliVolt = sysfs.voltageMilliVolt ?: old.voltageMilliVolt,
+                    voltageSource = sysfs.voltageSource ?: old.voltageSource,
+                    currentMicroAmp = sysfs.currentMicroAmp ?: managerCurrent ?: old.currentMicroAmp,
+                    currentSource = when {
+                        sysfs.currentMicroAmp != null -> sysfs.currentSource
+                        managerCurrent != null -> "BatteryManager"
+                        else -> old.currentSource
+                    },
+                ),
+            )
+        }
     }
 
     private fun refreshCpuUsage() {

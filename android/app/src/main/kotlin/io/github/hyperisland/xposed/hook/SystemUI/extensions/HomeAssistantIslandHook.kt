@@ -714,16 +714,19 @@ object HomeAssistantIslandHook : BaseHook() {
         val voltage = value(subscription.chargingVoltageEntityId, subscription.chargingVoltageAttribute).ifBlank { "--V" }
         val mode = chargingModes[subscription.id] ?: HaChargingMode.POWER
         val history = chargingHistory.getOrPut(subscription.id) { ArrayDeque() }
-        val now = android.os.SystemClock.elapsedRealtime()
-        history.addLast(
-            HaChargingSample(
-                now,
-                parseMeasurement(power),
-                parseMeasurement(current),
-                parseMeasurement(voltage),
-            ),
-        )
-        while (history.size > 120) history.removeFirst()
+        val samples = synchronized(history) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            history.addLast(
+                HaChargingSample(
+                    now,
+                    parseMeasurement(power),
+                    parseMeasurement(current),
+                    parseMeasurement(voltage),
+                ),
+            )
+            while (history.size > 120) history.removeFirst()
+            history.toList()
+        }
         val switchIntent = PendingIntent.getBroadcast(context, subscription.notifId, Intent(ACTION_SWITCH_CHARGING_CHART).setPackage(context.packageName).putExtra(EXTRA_SUBSCRIPTION_ID, subscription.id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val primary = when (mode) {
             HaChargingMode.POWER -> power
@@ -738,7 +741,6 @@ object HomeAssistantIslandHook : BaseHook() {
         val iconName = focusIconName(subscription, values)
         // 曲线位图只画两张（日/夜），夜间那张给夜间/展开/息屏三份复用 —— 同一个 Bitmap 实例
         // 在同一 Binder 事务里只会序列化一次，能省掉三分之二体积。
-        val samples = history.toList()
         val lightChart = chargingChart(samples, dark = false, mode = mode)
         val darkChart = chargingChart(samples, dark = true, mode = mode)
         fun build(primaryColor: Int, secondaryColor: Int, chart: Bitmap, dark: Boolean, interactive: Boolean = true): RemoteViews = RemoteViews(context.moduleContext().packageName, io.github.hyperisland.R.layout.focus_notification_charging).apply {

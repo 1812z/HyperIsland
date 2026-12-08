@@ -1,5 +1,6 @@
 package io.github.hyperisland.xposed.hook
 
+import java.lang.ref.WeakReference
 import android.graphics.Color
 import android.text.Spanned
 import android.view.View
@@ -35,7 +36,7 @@ internal object TextColorPolicy {
         "miuix.colorful.texteffect.HyperChronometerEffectSpan"
 
     private val effectAccessors = Collections.synchronizedMap(
-        WeakHashMap<Class<*>, EffectAccessors>()
+        WeakHashMap<Class<*>, WeakReference<EffectAccessors>>()
     )
 
     /** 各视图的基准原始色，跨 Hook 共享，保证同一视图被多个 Hook 处理时结果一致。 */
@@ -229,7 +230,7 @@ internal object TextColorPolicy {
         }
         val classLoader = textView.javaClass.classLoader ?: ClassLoader.getSystemClassLoader()
         val spanClass = runCatching { classLoader.loadClass(spanClassName) }.getOrNull() ?: return null
-        synchronized(effectAccessors) { effectAccessors[spanClass] }?.let { return it }
+        synchronized(effectAccessors) { effectAccessors[spanClass]?.get() }?.let { return it }
         val setOldAppearance = spanClass.methods.firstOrNull { method ->
             method.name == "setOldTextAppearance" && method.parameterTypes.size == 2
         } ?: return null
@@ -253,7 +254,9 @@ internal object TextColorPolicy {
             oldColorField,
             foregroundField,
         ).also {
-            synchronized(effectAccessors) { effectAccessors[spanClass] = it }
+            synchronized(effectAccessors) {
+                if (effectAccessors.size < 64) effectAccessors[spanClass] = WeakReference(it)
+            }
         }
     }
 

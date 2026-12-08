@@ -1,5 +1,6 @@
 package io.github.hyperisland.xposed.hook
 
+import io.github.hyperisland.xposed.hook.SystemUI.BackGround.Blur.SystemUiReflection.findMethod
 import io.github.hyperisland.xposed.diagnostics.profiledHook
 
 import android.os.Handler
@@ -14,7 +15,6 @@ import io.github.hyperisland.xposed.ConfigManager
 import io.github.hyperisland.xposed.utils.HookUtils
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
-import java.lang.reflect.Method
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -85,9 +85,6 @@ object IslandTextAlignHook : BaseHook() {
 
     private val hookedClasses = Collections.synchronizedSet(
         Collections.newSetFromMap(WeakHashMap<Class<*>, Boolean>())
-    )
-    private val viewMethods = Collections.synchronizedMap(
-        WeakHashMap<Class<*>, Method>()
     )
 
     /** 根视图 -> 槽位（弱 key；值不反向持有 key，避免 WeakHashMap 泄漏）。 */
@@ -377,11 +374,7 @@ object IslandTextAlignHook : BaseHook() {
     }
 
     private fun holderView(holder: Any): View? = runCatching {
-        val type = holder.javaClass
-        val method = synchronized(viewMethods) {
-            viewMethods[type] ?: type.getMethod("getView").also { viewMethods[type] = it }
-        }
-        method.invoke(holder) as? View
+        findMethod(holder.javaClass, "getView")?.invoke(holder) as? View
     }.getOrNull()
 
     private fun runOnMain(block: () -> Unit) {

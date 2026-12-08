@@ -1,5 +1,6 @@
 package io.github.hyperisland.xposed.hook
 
+import java.util.concurrent.Executors
 import io.github.hyperisland.xposed.diagnostics.profiledHook
 
 import android.app.Application
@@ -147,7 +148,6 @@ object KeepIslandHook : BaseHook() {
     private var privacyOptions = PrivacyIslandOptions()
     private var privacyYielding = false
     private var observedPrivacyAccess = PrivacyAccessSnapshot()
-    private val privacySettingsRefresh = Runnable { refreshPrivacyOptions(refreshContent = true) }
 
     private var privacyAccess = PrivacyAccessSnapshot()
 
@@ -248,14 +248,13 @@ object KeepIslandHook : BaseHook() {
 
     override fun getTag() = TAG
 
-    override fun onConfigChanged() {
-        if (!privacyInstalled) return
-        mainHandler.removeCallbacks(privacySettingsRefresh)
-        mainHandler.post(privacySettingsRefresh)
+    private fun refreshFromSettings() {
+        mainHandler.removeCallbacks(settingsRefresh)
+        mainHandler.postDelayed(settingsRefresh, 300L)
     }
 
-    private fun refreshFromSettings() {
-        mainHandler.postDelayed({
+    private val settingsRefresh = Runnable {
+        if (appContext != null) {
             cachedContentConfig = null
             cachedPanelFocusContent = null
             carouselIndex = 0L
@@ -275,7 +274,7 @@ object KeepIslandHook : BaseHook() {
                     cancelPeriodicDataUpdate()
                 }
             }
-        }, 500)
+        }
     }
 
     private fun startPrivacyWatcher(context: Context) {
@@ -591,6 +590,16 @@ object KeepIslandHook : BaseHook() {
         cachedModule = module
         privacyInstalled = ConfigManager.getBoolean(PrivacyIslandOptions.ENABLED_KEY, false)
         if (privacyInstalled) PrivacyDotAnchorHook.init(module, param)
+        ConfigManager.addChangeListenerMatching(
+            { it == PREF_KEY || it.startsWith(PREF_KEY_PREFIX) },
+            ::refreshFromSettings,
+        )
+        val refreshPrivacy = {
+            mainHandler.post { if (privacyInstalled) refreshPrivacyOptions(refreshContent = true) }
+            Unit
+        }
+        ConfigManager.addChangeListener(PrivacyIslandOptions.KEY, refreshPrivacy)
+        ConfigManager.addChangeListener(PrivacyIslandOptions.ENABLED_KEY, refreshPrivacy)
         log(module) { "onInit pkg=${param.packageName}" }
         registerIslandVisibilityListener()
         hookApplicationOnCreate(module, param)
@@ -1319,6 +1328,58 @@ object KeepIslandHook : BaseHook() {
         }
     }
 
+    private data class PerformanceChartInput(
+        val density: Float,
+        val cpu: List<Float>,
+        val gpu: List<Float>,
+        val memory: List<Float>,
+    )
+
+    private data class ChargingChartInput(
+        val density: Float,
+        val mode: ChargingChartMode,
+        val session: Long,
+        val samples: List<ChargingSample>,
+    )
+
+    private data class ChartBitmaps(val light: Bitmap, val dark: Bitmap, val revision: Long)
+
+    private val panelWorker = Executors.newSingleThreadExecutor()
+    private val performanceCharts = ChartCache<PerformanceChartInput>()
+    private val chargingCharts = ChartCache<ChargingChartInput>()
+
+    /** Each panel has at most one outstanding render. Inputs are snapshots of main-thread state. */
+    private class ChartCache<Input> {
+        private var input: Input? = null
+        private var bitmaps: ChartBitmaps? = null
+        private var rendering = false
+        private var revision = 0L
+
+        fun request(next: Input, type: String, draw: (Boolean) -> Bitmap): ChartBitmaps? {
+            if (next != input && !rendering) {
+                rendering = true
+                val nextRevision = ++revision
+                panelWorker.execute {
+                    val result = runCatching {
+                        ChartBitmaps(draw(false), draw(true), nextRevision)
+                    }.getOrNull()
+                    mainHandler.post {
+                        rendering = false
+                        if (result == null) return@post
+                        input = next
+                        bitmaps = result
+                        if (profileString(PREF_KEY_FOCUS_CONTENT_TYPE, FOCUS_CONTENT_NOTIFICATION) == type) {
+                            scheduleContentUpdateFromDataChange()
+                        }
+                    }
+                }
+            }
+            return bitmaps
+        }
+
+        fun currentInput(): Input? = input
+    }
+
     private fun resolvePerformanceFocusContent(context: Context): FocusContent {
         val snapshot = IslandDataManager.performanceSnapshot()
         samplePerformanceTrend(snapshot)
@@ -1339,6 +1400,13 @@ object KeepIslandHook : BaseHook() {
         val networkText =
             "↓ ${formatRate(snapshot.downloadBytesPerSecond)}  ↑ ${formatRate(snapshot.uploadBytesPerSecond)}"
         val expandPalette = resolveExpandPalette()
+        val chartInput = PerformanceChartInput(
+            context.resources.displayMetrics.density.coerceAtMost(2f),
+            cpuTrend.toList(), gpuTrend.toList(), memoryTrend.toList(),
+        )
+        val charts = performanceCharts.request(chartInput, FOCUS_CONTENT_PERFORMANCE) { dark ->
+            drawPerformanceChart(chartInput, dark)
+        }
         val signature = buildString {
             append("performance\u0000")
             append(cpuText).append('\u0000')
@@ -1346,16 +1414,14 @@ object KeepIslandHook : BaseHook() {
             append(memoryText).append('\u0000')
             append(temperatureText).append('\u0000')
             append(networkText).append('\u0000')
-            append(cpuTrend.joinToString(",") { it.roundToInt().toString() }).append('\u0000')
-            append(gpuTrend.joinToString(",") { it.roundToInt().toString() }).append('\u0000')
-            append(memoryTrend.joinToString(",") { it.roundToInt().toString() }).append('\u0000')
+            append(charts?.revision).append('\u0000')
             append(expandPalette.primary)
         }
         cachedPanelFocusContent?.takeIf { it.signature == signature }?.let { return it }
         val moduleContext = context.moduleContext()
-        val lightChart = drawPerformanceChart(context, darkMode = false)
-        val darkChart = drawPerformanceChart(context, darkMode = true)
-        fun buildRemoteViews(palette: PanelPalette, chart: Bitmap) = RemoteViews(
+        val lightChart = charts?.light
+        val darkChart = charts?.dark
+        fun buildRemoteViews(palette: PanelPalette, chart: Bitmap?) = RemoteViews(
             moduleContext.packageName,
             R.layout.focus_notification_performance,
         ).apply {
@@ -1491,6 +1557,17 @@ object KeepIslandHook : BaseHook() {
             String.format(Locale.US, "%.1f°C", it)
         } ?: "--°C"
         val expandPalette = resolveExpandPalette()
+        val chartInput = ChargingChartInput(
+            context.resources.displayMetrics.density.coerceAtMost(2f),
+            chargingChartMode, chargingSessionStartedAt, chargingTrend.toList(),
+        )
+        val charts = chargingCharts.request(chartInput, FOCUS_CONTENT_CHARGING) { dark ->
+            drawChargingChart(chartInput, dark)
+        }?.takeIf {
+            chargingCharts.currentInput()?.let { input ->
+                input.mode == chartInput.mode && input.session == chartInput.session
+            } == true
+        }
         val signature = buildString {
             append("charging\u0000")
             append(snapshot.isCharging).append('\u0000')
@@ -1499,13 +1576,7 @@ object KeepIslandHook : BaseHook() {
             append(voltageText).append('\u0000')
             append(temperatureText).append('\u0000')
             append(chargingChartMode.name).append('\u0000')
-            append(chargingTrend.size).append('\u0000')
-            chargingTrend.lastOrNull()?.let {
-                append(it.elapsedMillis).append(':')
-                append(it.powerWatt).append(':')
-                append(it.levelPercent).append(':')
-                append(it.temperatureCelsius)
-            }
+            append(charts?.revision)
             append('\u0000').append(expandPalette.primary)
         }
         cachedPanelFocusContent?.takeIf { it.signature == signature }?.let { return it }
@@ -1516,11 +1587,11 @@ object KeepIslandHook : BaseHook() {
             Intent(ACTION_SWITCH_CHARGING_CHART).setPackage(context.packageName),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val lightChart = drawChargingChart(context, darkMode = false)
-        val darkChart = drawChargingChart(context, darkMode = true)
+        val lightChart = charts?.light
+        val darkChart = charts?.dark
         fun buildRemoteViews(
             palette: PanelPalette,
-            chart: Bitmap,
+            chart: Bitmap?,
             interactive: Boolean = true,
         ) = RemoteViews(
             moduleContext.packageName,
@@ -1644,8 +1715,8 @@ object KeepIslandHook : BaseHook() {
         else -> second
     }
 
-    private fun drawChargingChart(context: Context, darkMode: Boolean): Bitmap {
-        val density = context.resources.displayMetrics.density.coerceAtMost(2f)
+    private fun drawChargingChart(input: ChargingChartInput, darkMode: Boolean): Bitmap {
+        val density = input.density
         val width = 660
         val height = 168
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -1666,14 +1737,14 @@ object KeepIslandHook : BaseHook() {
             strokeWidth = density
         }
         val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = chargingChartMode.color(darkMode)
+            color = input.mode.color(darkMode)
             strokeWidth = 2f * density
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            val lineColor = chargingChartMode.color(darkMode)
+            val lineColor = input.mode.color(darkMode)
             color = Color.argb(
                 if (darkMode) 38 else 48,
                 Color.red(lineColor),
@@ -1682,12 +1753,12 @@ object KeepIslandHook : BaseHook() {
             )
             style = Paint.Style.FILL
         }
-        val samples = chargingTrend.toList()
+        val samples = input.samples
         val values = samples.mapNotNull { sample ->
-            chargingChartMode.value(sample)?.let { sample.elapsedMillis to it }
+            input.mode.value(sample)?.let { sample.elapsedMillis to it }
         }
-        val rawMax = values.maxOfOrNull { it.second } ?: chargingChartMode.defaultMax
-        val maxValue = chargingChartMode.axisMax(rawMax)
+        val rawMax = values.maxOfOrNull { it.second } ?: input.mode.defaultMax
+        val maxValue = input.mode.axisMax(rawMax)
         for (row in 0..2) {
             val y = top + (bottom - top) * row / 2f
             canvas.drawLine(left, y, right, y, gridPaint)
@@ -1695,7 +1766,7 @@ object KeepIslandHook : BaseHook() {
             val baseline = if (row == 0) top else y - axisLabelPaint.fontMetrics.ascent / 2f -
                     axisLabelPaint.fontMetrics.descent / 2f
             canvas.drawText(
-                chargingChartMode.formatAxis(value),
+                input.mode.formatAxis(value),
                 left - 10f,
                 baseline,
                 axisLabelPaint,
@@ -1889,8 +1960,8 @@ object KeepIslandHook : BaseHook() {
         while (trend.size > PERFORMANCE_TREND_POINTS) trend.removeFirst()
     }
 
-    private fun drawPerformanceChart(context: Context, darkMode: Boolean): Bitmap {
-        val density = context.resources.displayMetrics.density.coerceAtMost(2f)
+    private fun drawPerformanceChart(input: PerformanceChartInput, darkMode: Boolean): Bitmap {
+        val density = input.density
         val width = 660
         val height = 128
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -1938,7 +2009,7 @@ object KeepIslandHook : BaseHook() {
         }
         drawTrend(
             canvas = canvas,
-            values = memoryTrend,
+            values = input.memory,
             width = chartWidth,
             height = chartHeight,
             offsetX = horizontalPadding,
@@ -1948,7 +2019,7 @@ object KeepIslandHook : BaseHook() {
         )
         drawTrend(
             canvas = canvas,
-            values = gpuTrend,
+            values = input.gpu,
             width = chartWidth,
             height = chartHeight,
             offsetX = horizontalPadding,
@@ -1958,7 +2029,7 @@ object KeepIslandHook : BaseHook() {
         )
         drawTrend(
             canvas = canvas,
-            values = cpuTrend,
+            values = input.cpu,
             width = chartWidth,
             height = chartHeight,
             offsetX = horizontalPadding,
@@ -1982,7 +2053,7 @@ object KeepIslandHook : BaseHook() {
 
     private fun drawTrend(
         canvas: Canvas,
-        values: ArrayDeque<Float>,
+        values: List<Float>,
         width: Float,
         height: Float,
         offsetX: Float,
@@ -2044,8 +2115,41 @@ object KeepIslandHook : BaseHook() {
                 "$showLeftHighlight\u0000$showRightHighlight"
     }
 
+    private var requestedIconPath = ""
+    private var loadedIconPath = ""
+    private var cachedCustomIcon: Icon? = null
+    private var iconDecodePending = false
+
     private fun loadCustomIcon(path: String): Icon? {
+        requestedIconPath = path
         if (path.isBlank()) return null
+        if (loadedIconPath == path) return cachedCustomIcon
+        if (!iconDecodePending) scheduleIconDecode(path)
+        return null
+    }
+
+    private fun scheduleIconDecode(path: String) {
+        iconDecodePending = true
+        panelWorker.execute {
+            val icon = decodeCustomIcon(path)
+            mainHandler.post {
+                iconDecodePending = false
+                val requested = requestedIconPath
+                if (requested != path) {
+                    if (requested.isNotBlank() && requested != loadedIconPath) scheduleIconDecode(requested)
+                    return@post
+                }
+                loadedIconPath = path
+                cachedCustomIcon = icon
+                if (icon != null && profileString(PREF_KEY_CUSTOM_ICON_PATH, "") == path) {
+                    cachedPanelFocusContent = null
+                    appContext?.let { updateKeepIslandContent(it, force = true) }
+                }
+            }
+        }
+    }
+
+    private fun decodeCustomIcon(path: String): Icon? {
         return runCatching {
             val file = File(path)
             if (!file.isFile || !file.canRead()) return null

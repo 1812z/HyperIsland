@@ -5,6 +5,7 @@ import io.github.hyperisland.data.RemotePrefsRouting
 import io.github.libxposed.api.XposedModule
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReferenceArray
 
 /**
  * 基于 RemotePreferences 的配置管理器。RemotePreferences 打开时会初始化整组数据，
@@ -20,12 +21,13 @@ object ConfigManager {
     @Volatile private var initialized = false
     @Volatile private var module: XposedModule? = null
 
-    private val shardPrefs = arrayOfNulls<SharedPreferences>(RemotePrefsRouting.SHARD_COUNT)
+    private val shardPrefs = AtomicReferenceArray<SharedPreferences>(RemotePrefsRouting.SHARD_COUNT)
     private val appConfigCache = ConcurrentHashMap<String, CachedAppConfig>()
 
     @Volatile private var appPackagesCache = AppPackagesCache("", emptyList())
 
     private val changeListeners = mutableListOf<() -> Unit>()
+    private val matchingChangeListeners = mutableListOf<Pair<(String) -> Boolean, () -> Unit>>()
     private val keyedChangeListeners = mutableMapOf<String, MutableList<() -> Unit>>()
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -47,6 +49,7 @@ object ConfigManager {
             corePrefs = p
             this.module = module
             initialized = true
+            keyedChangeListeners.keys.forEach { prefsForKey(it.removePrefix(RemotePrefsRouting.KEY_PREFIX)) }
             module.log { "$TAG: remote prefs '${RemotePrefsRouting.CORE_NAME}' loaded" }
             notifyListeners()
         } catch (e: UnsupportedOperationException) {
@@ -67,6 +70,13 @@ object ConfigManager {
     @Synchronized
     fun addChangeListener(key: String, listener: () -> Unit) {
         keyedChangeListeners.getOrPut(fk(key), ::mutableListOf).add(listener)
+        prefsForKey(key)
+    }
+
+    /** Observe matching keys in groups already used by the feature. */
+    @Synchronized
+    fun addChangeListenerMatching(matches: (String) -> Boolean, listener: () -> Unit) {
+        matchingChangeListeners += matches to listener
     }
 
     // ── 类型化读取 ──────────────────────────────────────────────────────────────
@@ -117,36 +127,35 @@ object ConfigManager {
      * 格式为 "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBEb3VibGUu" + value。
      * 直接截取前缀后的字符串即可获取实际 double 值。
      */
-    fun getDouble(key: String, default: Double): Double {
-        val raw = try { prefsForKey(key)?.getString(fk(key), null) } catch (_: Throwable) { null }
-            ?: return default
-        return try {
-            if (raw.startsWith(DOUBLE_PREFIX_ENCODED)) {
-                raw.substring(DOUBLE_PREFIX_ENCODED.length).trim().toDoubleOrNull() ?: default
-            } else {
-                raw.toDoubleOrNull() ?: default
+    fun getDouble(key: String, default: Double): Double =
+        numericValue(key)?.toDouble() ?: default
+
+    fun getFloat(key: String, default: Float): Float =
+        numericValue(key)?.toFloat() ?: default
+
+    private fun numericValue(key: String): Number? {
+        val value = appConfigValue(key) ?: try {
+            val prefs = prefsForKey(key)
+            try {
+                prefs?.getString(fk(key), null)
+            } catch (_: ClassCastException) {
+                prefs?.getFloat(fk(key), Float.NaN)
             }
-        } catch (_: Throwable) { default }
+        } catch (_: ClassCastException) {
+            null
+        }
+        return when (value) {
+            is Number -> value
+            is String -> value.removePrefix(DOUBLE_PREFIX_ENCODED).trim().toDoubleOrNull()
+            else -> null
+        }
     }
 
-    /**
-     * Flutter 的 double 在 Android SharedPreferences 中以 String 存储，
-     * 优先用 getString 读取再转换，若失败再尝试 getFloat。
-     */
-    fun getFloat(key: String, default: Float): Float =
-        try {
-            val prefs = prefsForKey(key)
-            val raw = prefs?.getString(fk(key), null)
-            if (raw != null && raw.startsWith(DOUBLE_PREFIX_ENCODED)) {
-                raw.substring(DOUBLE_PREFIX_ENCODED.length).trim().toFloatOrNull() ?: default
-            } else {
-                raw?.toFloatOrNull() ?: prefs?.getFloat(fk(key), default) ?: default
-            }
-        }
-        catch (_: ClassCastException) { default }
-
-    fun contains(key: String): Boolean =
-        prefsForKey(key)?.contains(fk(key)) ?: false
+    fun contains(key: String): Boolean = when (appConfigValue(key)) {
+        AppConfigMissing -> false
+        null -> prefsForKey(key)?.contains(fk(key)) ?: false
+        else -> true
+    }
 
     fun isDebugLogEnabled(): Boolean = getBoolean("pref_debug_log", false)
 
@@ -274,14 +283,14 @@ object ConfigManager {
 
     private fun prefsForKey(key: String): SharedPreferences? {
         val index = RemotePrefsRouting.shardIndexForKey(key) ?: return corePrefs
-        shardPrefs[index]?.let { return it }
+        shardPrefs.get(index)?.let { return it }
         val m = module ?: return null
         return synchronized(this) {
-            shardPrefs[index] ?: try {
+            shardPrefs.get(index) ?: try {
                 val name = RemotePrefsRouting.shardName(index)
                 m.getRemotePreferences(name).also { prefs ->
                     prefs.registerOnSharedPreferenceChangeListener(prefsListener)
-                    shardPrefs[index] = prefs
+                    shardPrefs.set(index, prefs)
                     m.log { "$TAG: remote prefs '$name' loaded" }
                 }
             } catch (e: Throwable) {
@@ -293,7 +302,11 @@ object ConfigManager {
 
     private fun notifyListeners(key: String? = null) {
         val listeners = synchronized(this) {
-            changeListeners + if (key == null) keyedChangeListeners.values.flatten()
+            val rawKey = key?.removePrefix(RemotePrefsRouting.KEY_PREFIX)
+            val matching = matchingChangeListeners.mapNotNull { (matches, listener) ->
+                listener.takeIf { rawKey == null || matches(rawKey) }
+            }
+            changeListeners + matching + if (key == null) keyedChangeListeners.values.flatten()
             else keyedChangeListeners[key].orEmpty()
         }
         listeners.forEach { runCatching { it() } }

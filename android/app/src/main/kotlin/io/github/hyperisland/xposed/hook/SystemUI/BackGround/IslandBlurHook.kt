@@ -422,6 +422,8 @@ object IslandBlurHook : BaseHook() {
         }
     }
 
+    internal fun refreshImageBackgrounds() = refreshTrackedViews()
+
     private fun refreshTrackedViews() {
         val targets = synchronized(refreshTargets) {
             refreshTargets.entries.mapNotNull { (view, target) ->
@@ -580,7 +582,9 @@ object IslandBlurHook : BaseHook() {
         outerDrawableField: java.lang.reflect.Field,
     ) {
         cancelNoContentCleanup(contentView)
+        val contentRef = WeakReference(contentView)
         val cleanup = Runnable {
+            val contentView = contentRef.get() ?: return@Runnable
             val currentState = runCatching { stateField.get(contentView) }.getOrNull()
             if (!IslandStateResolver.isNoContent(currentState)) {
                 pendingNoContentCleanups.remove(contentView)

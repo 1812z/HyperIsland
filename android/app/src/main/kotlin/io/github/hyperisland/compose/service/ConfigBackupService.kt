@@ -42,12 +42,14 @@ internal object ConfigBackupService {
 
     private fun isLocalPetKey(key: String) = key == CatDenSettings.ADOPTED || key == CatDenSettings.MODEL_ID
 
+    private val exportExcludedKeys = setOf("pref_ai_api_key", "pref_home_assistant_token")
+
     fun exportJson(context: Context): String {
         val prefs = prefs(context)
         migrateLegacyPrefs(prefs)
         val settings = JSONObject()
         logicalEntries(prefs).forEach { (key, value) ->
-            if (key.startsWith("pref_") && key != "pref_ai_api_key" && !isLocalPetKey(key)) {
+            if (key.startsWith("pref_") && key !in exportExcludedKeys && !isLocalPetKey(key)) {
                 settings.put(key, exportValue(value))
             }
         }
