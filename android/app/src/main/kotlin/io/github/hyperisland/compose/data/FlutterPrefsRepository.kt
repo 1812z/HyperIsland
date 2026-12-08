@@ -1,5 +1,6 @@
 package io.github.hyperisland.compose.data
 
+import io.github.hyperisland.data.ConfigStorageSchema
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.hyperisland.utils.IslandBehaviorConfig
@@ -202,11 +203,15 @@ class FlutterPrefsRepository(context: Context) {
         prefs.edit().putLong(storageKey(key), value).apply()
     }
 
-    fun getDouble(key: String, default: Double): Double = runCatching {
-        val raw = prefs.getString(storageKey(key), null) ?: return@runCatching default
-        raw.removePrefix(FLUTTER_DOUBLE_PREFIX).toDoubleOrNull() ?: default
-    }.getOrElse {
-        runCatching { prefs.getFloat(storageKey(key), default.toFloat()).toDouble() }.getOrDefault(default)
+    fun getDouble(key: String, default: Double): Double {
+        val storedKey = storageKey(key)
+        return try {
+            prefs.getString(storedKey, null)?.let(ConfigStorageSchema::decodeDouble) ?: default
+        } catch (_: ClassCastException) {
+            runCatching { prefs.getLong(storedKey, default.toLong()).toDouble() }.getOrElse {
+                runCatching { prefs.getFloat(storedKey, default.toFloat()).toDouble() }.getOrDefault(default)
+            }
+        }
     }
 
     fun putDouble(key: String, value: Double) {
@@ -397,9 +402,7 @@ class FlutterPrefsRepository(context: Context) {
             ?.optJSONObject("settings")
             ?.optJSONObject(channelId) ?: return@runCatching ChannelSettings()
         ChannelSettings(
-            template = channel.optString("template", TEMPLATE_NOTIFICATION).let {
-                if (it == "download_lite") "generic_progress" else it
-            },
+            template = ConfigStorageSchema.channelTemplate(channel.optString("template", TEMPLATE_NOTIFICATION)),
             renderer = channel.optString("renderer", RENDERER_IMAGE_TEXT_BUTTONS),
             iconMode = channel.optString("icon", ICON_AUTO),
             focus = channel.optString("focus", OPTION_DEFAULT),
@@ -408,7 +411,7 @@ class FlutterPrefsRepository(context: Context) {
             showIslandIcon = channel.optString("show_island_icon", OPTION_DEFAULT),
             firstFloat = channel.optString("first_float", OPTION_DEFAULT),
             enableFloat = channel.optString("enable_float", OPTION_DEFAULT),
-            timeout = channel.optString("timeout", OPTION_DEFAULT),
+            timeout = channel.optString("timeout", ConfigStorageSchema.CHANNEL_TIMEOUT_DEFAULT),
             marquee = channel.optString("marquee", OPTION_DEFAULT),
             marqueeAutoHide = channel.optString("marquee_auto_hide", OPTION_DEFAULT),
             restoreLockscreen = channel.optString("restore_lockscreen", OPTION_DEFAULT),
@@ -447,7 +450,7 @@ class FlutterPrefsRepository(context: Context) {
             putIfNonDefault(channel, "show_island_icon", value.showIslandIcon, OPTION_DEFAULT)
             putIfNonDefault(channel, "first_float", value.firstFloat, OPTION_DEFAULT)
             putIfNonDefault(channel, "enable_float", value.enableFloat, OPTION_DEFAULT)
-            putIfNonDefault(channel, "timeout", value.timeout, OPTION_DEFAULT)
+            putIfNonDefault(channel, "timeout", value.timeout, ConfigStorageSchema.CHANNEL_TIMEOUT_DEFAULT)
             putIfNonDefault(channel, "marquee", value.marquee, OPTION_DEFAULT)
             putIfNonDefault(channel, "marquee_auto_hide", value.marqueeAutoHide, OPTION_DEFAULT)
             putIfNonDefault(channel, "restore_lockscreen", value.restoreLockscreen, OPTION_DEFAULT)
@@ -948,7 +951,7 @@ class FlutterPrefsRepository(context: Context) {
         const val DEFAULT_CHANNEL_TEMPLATE = "notification_island"
         const val TRI_STATE_DEFAULT = "default"
         const val TRI_STATE_OFF = "off"
-        const val FLUTTER_DOUBLE_PREFIX = "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBEb3VibGUu"
+        const val FLUTTER_DOUBLE_PREFIX = ConfigStorageSchema.DOUBLE_PREFIX
         const val DEFAULT_AI_CUSTOM_FIELDS = "{\"enable_thinking\":false}"
         const val KEY_LEGACY_BLACKLIST = "pref_app_blacklist"
         const val KEY_FOREGROUND_PREFIX = "pref_scene_foreground_"

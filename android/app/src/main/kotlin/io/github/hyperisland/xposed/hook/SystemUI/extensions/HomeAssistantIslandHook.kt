@@ -733,17 +733,18 @@ object HomeAssistantIslandHook : BaseHook() {
             HaChargingMode.CURRENT -> current
             HaChargingMode.VOLTAGE -> voltage
         }
-        val modeLabel = when (mode) {
-            HaChargingMode.POWER -> "功率"
-            HaChargingMode.CURRENT -> "电流"
-            HaChargingMode.VOLTAGE -> "电压"
-        }
+        val moduleContext = context.moduleContext()
+        val modeLabel = moduleContext.getString(when (mode) {
+            HaChargingMode.POWER -> io.github.hyperisland.R.string.island_panel_power
+            HaChargingMode.CURRENT -> io.github.hyperisland.R.string.island_panel_current
+            HaChargingMode.VOLTAGE -> io.github.hyperisland.R.string.island_panel_voltage
+        })
         val iconName = focusIconName(subscription, values)
         // 曲线位图只画两张（日/夜），夜间那张给夜间/展开/息屏三份复用 —— 同一个 Bitmap 实例
         // 在同一 Binder 事务里只会序列化一次，能省掉三分之二体积。
         val lightChart = chargingChart(samples, dark = false, mode = mode)
         val darkChart = chargingChart(samples, dark = true, mode = mode)
-        fun build(primaryColor: Int, secondaryColor: Int, chart: Bitmap, dark: Boolean, interactive: Boolean = true): RemoteViews = RemoteViews(context.moduleContext().packageName, io.github.hyperisland.R.layout.focus_notification_charging).apply {
+        fun build(primaryColor: Int, secondaryColor: Int, chart: Bitmap, dark: Boolean, interactive: Boolean = true): RemoteViews = RemoteViews(moduleContext.packageName, io.github.hyperisland.R.layout.focus_notification_charging).apply {
             setTextViewText(io.github.hyperisland.R.id.charging_primary, primary)
             setTextViewText(io.github.hyperisland.R.id.charging_details, "$current · $voltage")
             setTextViewText(io.github.hyperisland.R.id.charging_mode, modeLabel)

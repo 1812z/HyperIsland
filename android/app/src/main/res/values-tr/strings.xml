@@ -1225,4 +1225,13 @@
     <string name="ext_status_bar_scroll_double_tap">Çift dokunma</string>
     <string name="ext_status_bar_scroll_disabled">Devre dışı</string>
     <string name="ext_status_bar_scroll_long_press">Uzun basma</string>
+    <string name="keep_panel_performance_title">Performans özeti</string>
+    <string name="keep_panel_uptime">Çalışma süresi %1$s</string>
+    <string name="island_panel_charging">Şarj oluyor</string>
+    <string name="island_panel_discharging">Pil kullanılıyor</string>
+    <string name="island_panel_power">Güç</string>
+    <string name="island_panel_current">Akım</string>
+    <string name="island_panel_voltage">Gerilim</string>
+    <string name="island_panel_battery_level">Pil seviyesi</string>
+    <string name="island_panel_temperature">Sıcaklık</string>
 </resources>

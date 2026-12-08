@@ -1,5 +1,7 @@
 package io.github.hyperisland.compose.data.channel
 
+import io.github.hyperisland.data.ConfigStorageSchema
+
 internal data class ChannelSettings(
     val template: String = TEMPLATE_NOTIFICATION,
     val renderer: String = RENDERER_IMAGE_TEXT_BUTTONS,
@@ -10,7 +12,7 @@ internal data class ChannelSettings(
     val showIslandIcon: String = OPTION_DEFAULT,
     val firstFloat: String = OPTION_DEFAULT,
     val enableFloat: String = OPTION_DEFAULT,
-    val timeout: String = OPTION_DEFAULT,
+    val timeout: String = ConfigStorageSchema.CHANNEL_TIMEOUT_DEFAULT,
     val marquee: String = OPTION_DEFAULT,
     val marqueeAutoHide: String = OPTION_DEFAULT,
     val restoreLockscreen: String = OPTION_DEFAULT,
@@ -143,8 +145,8 @@ internal enum class ChannelCustomizationTarget {
     Aod,
 }
 
-internal const val TEMPLATE_PROGRESS = "generic_progress"
-internal const val TEMPLATE_NOTIFICATION = "notification_island"
+internal const val TEMPLATE_PROGRESS = ConfigStorageSchema.CHANNEL_TEMPLATE_PROGRESS
+internal const val TEMPLATE_NOTIFICATION = ConfigStorageSchema.CHANNEL_TEMPLATE_DEFAULT
 internal const val TEMPLATE_NOTIFICATION_COUNT = "notification_count_island"
 internal const val TEMPLATE_AI_NOTIFICATION = "ai_notification_island"
 
@@ -168,7 +170,7 @@ internal const val OPTION_FOLLOW_DYNAMIC = "follow_dynamic"
  * 渠道状态栏小图标开关（int：新配置，避免旧 preserve_small_icon 干扰）。
  * 默认跟随全局默认；开=强制显示；关=强制不显示；跟随系统=完全不干预。
  */
-internal const val STATUS_BAR_ICON_DEFAULT = 0
+internal const val STATUS_BAR_ICON_DEFAULT = ConfigStorageSchema.CHANNEL_STATUS_BAR_ICON_DEFAULT
 internal const val STATUS_BAR_ICON_SHOW = 1
 internal const val STATUS_BAR_ICON_HIDE = 2
 internal const val STATUS_BAR_ICON_SYSTEM = 3

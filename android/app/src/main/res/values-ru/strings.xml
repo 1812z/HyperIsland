@@ -1225,4 +1225,13 @@
     <string name="ext_status_bar_scroll_double_tap">Двойное нажатие</string>
     <string name="ext_status_bar_scroll_disabled">Отключено</string>
     <string name="ext_status_bar_scroll_long_press">Долгое нажатие</string>
+    <string name="keep_panel_performance_title">Обзор производительности</string>
+    <string name="keep_panel_uptime">Время работы %1$s</string>
+    <string name="island_panel_charging">Зарядка</string>
+    <string name="island_panel_discharging">Разрядка</string>
+    <string name="island_panel_power">Мощность</string>
+    <string name="island_panel_current">Ток</string>
+    <string name="island_panel_voltage">Напряжение</string>
+    <string name="island_panel_battery_level">Уровень заряда</string>
+    <string name="island_panel_temperature">Температура</string>
 </resources>

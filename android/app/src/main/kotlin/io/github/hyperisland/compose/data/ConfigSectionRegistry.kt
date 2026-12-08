@@ -1,5 +1,6 @@
 package io.github.hyperisland.compose.data
 
+import io.github.hyperisland.data.ConfigStorageSchema
 import androidx.annotation.StringRes
 import io.github.hyperisland.R
 import io.github.hyperisland.data.SystemUiEffectLevel
@@ -57,8 +58,9 @@ internal data class ConfigSection(
 
     /** 判断某个配置键是否属于本节点（含子节点）。 */
     fun matches(key: String): Boolean =
-        (key !in excludedKeys && (key in exactKeys || keyPrefixes.any(key::startsWith))) ||
-            children.any { it.matches(key) }
+        key !in ConfigStorageSchema.privateKeys &&
+            ((key !in excludedKeys && (key in exactKeys || keyPrefixes.any(key::startsWith))) ||
+                children.any { it.matches(key) })
 
     fun find(id: String): ConfigSection? {
         if (this.id == id) return this

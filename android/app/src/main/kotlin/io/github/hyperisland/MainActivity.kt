@@ -30,6 +30,9 @@ import io.github.hyperisland.compose.service.PrivacyConsentStore
 import io.github.hyperisland.compose.service.TestNotificationService
 import io.github.hyperisland.compose.theme.AppWallpaperBackground
 import io.github.hyperisland.compose.theme.HyperIslandTheme
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
 
@@ -177,10 +180,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun trackAppLaunch(isNewUser: Boolean) {
-        Thread {
+        val context = applicationContext
+        launchAnalyticsExecutor.execute {
             XposedPrefsSyncApp.awaitReady()
-            AnalyticsService.trackEnvironmentSnapshot(applicationContext, isNewUser)
-        }.start()
+            AnalyticsService.trackEnvironmentSnapshot(context, isNewUser)
+        }
     }
 
     private fun startBackgroundTasks(prefs: FlutterPrefsRepository) {
@@ -200,6 +204,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        private val launchAnalyticsExecutor = ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(1),
+            { task -> Thread(task, "HyperIslandAnalytics") },
+            ThreadPoolExecutor.DiscardOldestPolicy(),
+        )
+
         const val PRIVACY_POLICY_BASE_URL = "https://hyperisland.1812z.top"
         const val STATE_PRESET_ID = "pendingPresetId"
         val PRESET_ID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")

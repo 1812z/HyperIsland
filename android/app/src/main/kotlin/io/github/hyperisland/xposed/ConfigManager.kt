@@ -1,5 +1,6 @@
 package io.github.hyperisland.xposed
 
+import io.github.hyperisland.data.ConfigStorageSchema
 import android.content.SharedPreferences
 import io.github.hyperisland.data.RemotePrefsRouting
 import io.github.libxposed.api.XposedModule
@@ -14,8 +15,6 @@ import java.util.concurrent.atomic.AtomicReferenceArray
 object ConfigManager {
 
     private const val TAG = "HyperIsland[ConfigManager]"
-    /** Flutter shared_preferences 存储 double 时使用的 Base64 前缀（不需要解码，直接截取）。 */
-    private const val DOUBLE_PREFIX_ENCODED = "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBEb3VibGUu"
 
     @Volatile private var corePrefs: SharedPreferences? = null
     @Volatile private var initialized = false
@@ -95,11 +94,14 @@ object ConfigManager {
 
     fun getString(key: String, default: String = ""): String =
         try {
-            when (val value = appConfigValue(key)) {
+            val value = when (val stored = appConfigValue(key)) {
                 AppConfigMissing -> default
                 null -> prefsForKey(key)?.getString(fk(key), default) ?: default
-                else -> value.toString()
+                else -> stored.toString()
             }
+            if (key.startsWith(ConfigStorageSchema.CHANNEL_TEMPLATE_PREFIX)) {
+                ConfigStorageSchema.channelTemplate(value)
+            } else value
         }
         catch (_: ClassCastException) { default }
 
@@ -139,14 +141,22 @@ object ConfigManager {
             try {
                 prefs?.getString(fk(key), null)
             } catch (_: ClassCastException) {
-                prefs?.getFloat(fk(key), Float.NaN)
+                try {
+                    prefs?.getLong(fk(key), 0L)
+                } catch (_: ClassCastException) {
+                    try {
+                        prefs?.getInt(fk(key), 0)
+                    } catch (_: ClassCastException) {
+                        prefs?.getFloat(fk(key), Float.NaN)
+                    }
+                }
             }
         } catch (_: ClassCastException) {
             null
         }
         return when (value) {
             is Number -> value
-            is String -> value.removePrefix(DOUBLE_PREFIX_ENCODED).trim().toDoubleOrNull()
+            is String -> ConfigStorageSchema.decodeDouble(value)
             else -> null
         }
     }
@@ -185,12 +195,12 @@ object ConfigManager {
     private fun fk(key: String) = "${RemotePrefsRouting.KEY_PREFIX}$key"
 
     private fun appConfigValue(key: String): Any? {
-        parseAppField(key, TOAST_FIELDS)?.let { field ->
+        parseAppField(key, toastFields)?.let { field ->
             val config = appConfigJson(field.pkg) ?: return null
             return config.optJSONObject("toast")?.opt(field.name)?.takeUnless { it == JSONObject.NULL }
                 ?: AppConfigMissing
         }
-        parseAppField(key, NOTIFICATION_FIELDS)?.let { field ->
+        parseAppField(key, notificationFields)?.let { field ->
             val config = appConfigJson(field.pkg) ?: return null
             return config.optJSONObject("notification")?.opt(field.name)?.takeUnless { it == JSONObject.NULL }
                 ?: AppConfigMissing
@@ -232,15 +242,15 @@ object ConfigManager {
         }
     }
 
-    private fun parseAppField(key: String, fields: Map<String, String>): AppField? {
-        for ((prefix, name) in fields.entries.sortedByDescending { it.key.length }) {
+    private fun parseAppField(key: String, fields: List<Pair<String, String>>): AppField? {
+        for ((prefix, name) in fields) {
             if (key.startsWith(prefix)) return AppField(key.removePrefix(prefix), name)
         }
         return null
     }
 
     private fun parseChannelField(key: String): ChannelField? {
-        for ((prefix, name) in CHANNEL_FIELDS.entries.sortedByDescending { it.key.length }) {
+        for ((prefix, name) in channelFields) {
             if (!key.startsWith(prefix)) continue
             val rest = key.removePrefix(prefix)
             val pkg = appPackages().firstOrNull { rest == it || rest.startsWith("${it}_") }
@@ -318,71 +328,10 @@ object ConfigManager {
     private data class AppPackagesCache(val raw: String, val packages: List<String>)
     private object AppConfigMissing
 
-    private val TOAST_FIELDS = linkedMapOf(
-        "pref_toast_forward_" to "forward",
-        "pref_toast_block_" to "block",
-        "pref_toast_show_notification_" to "show_notification",
-        "pref_toast_show_island_icon_" to "show_island_icon",
-        "pref_toast_first_float_" to "first_float",
-        "pref_toast_enable_float_" to "enable_float",
-        "pref_toast_preserve_small_icon_" to "preserve_small_icon",
-        "pref_toast_marquee_" to "marquee",
-        "pref_toast_marquee_auto_hide_" to "marquee_auto_hide",
-        "pref_toast_timeout_" to "timeout",
-        "pref_toast_highlight_color_" to "highlight_color",
-        "pref_toast_dynamic_highlight_color_" to "dynamic_highlight_color",
-        "pref_toast_show_left_highlight_" to "show_left_highlight",
-        "pref_toast_show_right_highlight_" to "show_right_highlight",
-        "pref_toast_outer_glow_" to "outer_glow",
-        "pref_toast_out_effect_color_" to "out_effect_color",
-        "pref_toast_island_outer_glow_" to "island_outer_glow",
-        "pref_toast_island_outer_glow_color_" to "island_outer_glow_color",
-        "pref_toast_filter_mode_" to "filter_mode",
-        "pref_toast_filter_whitelist_keywords_" to "whitelist_keywords",
-        "pref_toast_filter_blacklist_keywords_" to "blacklist_keywords"
-    )
+    private val toastFields = sortedFields(ConfigStorageSchema.toastFields)
+    private val notificationFields = sortedFields(ConfigStorageSchema.notificationFields)
+    private val channelFields = sortedFields(ConfigStorageSchema.channelFields)
 
-    private val NOTIFICATION_FIELDS = linkedMapOf(
-        "pref_media_island_enabled_" to "enabled",
-        "pref_media_island_normal_notification_" to "normal_notification",
-        "pref_media_island_show_island_" to "show_island",
-        "pref_media_outer_glow_" to "outer_glow",
-        "pref_media_out_effect_color_" to "out_effect_color",
-        "pref_media_island_outer_glow_" to "island_outer_glow",
-        "pref_media_island_outer_glow_color_" to "island_outer_glow_color"
-    )
-
-    private val CHANNEL_FIELDS = linkedMapOf(
-        "pref_channel_template_" to "template",
-        "pref_channel_renderer_" to "renderer",
-        "pref_channel_icon_" to "icon",
-        "pref_channel_focus_" to "focus",
-        "pref_channel_show_notification_" to "show_notification",
-        "pref_channel_status_bar_icon_" to "status_bar_icon",
-        "pref_channel_show_island_icon_" to "show_island_icon",
-        "pref_channel_first_float_" to "first_float",
-        "pref_channel_enable_float_" to "enable_float",
-        "pref_channel_timeout_" to "timeout",
-        "pref_channel_marquee_" to "marquee",
-        "pref_channel_marquee_auto_hide_" to "marquee_auto_hide",
-        "pref_channel_restore_lockscreen_" to "restore_lockscreen",
-        "pref_channel_highlight_color_" to "highlight_color",
-        "pref_channel_dynamic_highlight_color_" to "dynamic_highlight_color",
-        "pref_channel_show_left_highlight_" to "show_left_highlight",
-        "pref_channel_show_right_highlight_" to "show_right_highlight",
-        "pref_channel_show_left_narrow_font_" to "show_left_narrow_font",
-        "pref_channel_show_right_narrow_font_" to "show_right_narrow_font",
-        "pref_channel_outer_glow_" to "outer_glow",
-        "pref_channel_island_outer_glow_" to "island_outer_glow",
-        "pref_channel_island_outer_glow_color_" to "island_outer_glow_color",
-        "pref_channel_out_effect_color_" to "out_effect_color",
-        "pref_channel_focus_custom_" to "focus_custom",
-        "pref_channel_island_custom_" to "island_custom",
-        "pref_channel_aod_text_" to "aod_text",
-        "pref_channel_aod_custom_" to "aod_custom",
-        "pref_channel_filter_mode_" to "filter_mode",
-        "pref_channel_filter_whitelist_keywords_" to "whitelist_keywords",
-        "pref_channel_filter_blacklist_keywords_" to "blacklist_keywords",
-        "pref_channel_island_enabled_" to "island_enabled"
-    )
+    private fun sortedFields(fields: Map<String, ConfigStorageSchema.LegacyField>): List<Pair<String, String>> =
+        fields.entries.sortedByDescending { it.value.prefix.length }.map { it.value.prefix to it.key }
 }

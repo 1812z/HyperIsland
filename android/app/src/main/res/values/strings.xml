@@ -1486,4 +1486,13 @@
     <string name="ext_status_bar_scroll_double_tap">Double tap</string>
     <string name="ext_status_bar_scroll_disabled">Disabled</string>
     <string name="ext_status_bar_scroll_long_press">Long press</string>
+    <string name="keep_panel_performance_title">Performance overview</string>
+    <string name="keep_panel_uptime">Uptime %1$s</string>
+    <string name="island_panel_charging">Charging</string>
+    <string name="island_panel_discharging">Discharging</string>
+    <string name="island_panel_power">Power</string>
+    <string name="island_panel_current">Current</string>
+    <string name="island_panel_voltage">Voltage</string>
+    <string name="island_panel_battery_level">Battery level</string>
+    <string name="island_panel_temperature">Temperature</string>
 </resources>

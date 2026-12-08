@@ -1,5 +1,6 @@
 package io.github.hyperisland.compose.data
 
+import io.github.hyperisland.data.ConfigStorageSchema
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.StringRes
@@ -150,7 +151,6 @@ internal object PresetStore {
     private const val HUB_CACHE_MAX = 100
     private const val FLUTTER_PREFS = "FlutterSharedPreferences"
     private const val FLUTTER_PREFIX = "flutter."
-    private const val DOUBLE_PREFIX = "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBEb3VibGUu"
     private val appLabels = LinkedHashMap<String, String>(512, 0.75f, true)
 
     /**
@@ -193,6 +193,31 @@ internal object PresetStore {
         updated.removeAll { it.id == preset.id }
         updated.add(0, preset.copy(local = true))
         persist(context, updated)
+    }
+
+    @Synchronized
+    fun updateLocalContent(context: Context, edited: ConfigPreset) {
+        val current = loadLocal(context)
+        val updated = current.map { preset ->
+            if (preset.id == edited.id) preset.copy(sections = edited.sections) else preset
+        }
+        if (updated != current) persist(context, updated)
+    }
+
+    @Synchronized
+    fun updateLocalAfterUpload(context: Context, uploaded: ConfigPreset) {
+        val current = loadLocal(context)
+        val updated = current.map { preset ->
+            if (preset.id == uploaded.id) {
+                preset.copy(
+                    hubId = uploaded.hubId,
+                    hubStatus = uploaded.hubStatus,
+                    hubRejectReason = uploaded.hubRejectReason,
+                    version = uploaded.version,
+                )
+            } else preset
+        }
+        if (updated != current) persist(context, updated)
     }
 
     @Synchronized
@@ -319,8 +344,11 @@ internal object PresetStore {
             values.keys().forEach { key ->
                 when (val value = values.opt(key)) {
                     is Boolean -> editor.putBoolean(storageKey(key), value)
-                    is Int, is Long -> editor.putLong(storageKey(key), (value as Number).toLong())
-                    is Double, is Float -> editor.putString(storageKey(key), DOUBLE_PREFIX + (value as Number).toDouble())
+                    is Number -> if (ConfigStorageSchema.isDouble(key, value)) {
+                        editor.putString(storageKey(key), ConfigStorageSchema.encodeDouble(value))
+                    } else {
+                        editor.putLong(storageKey(key), value.toLong())
+                    }
                     is String -> editor.putString(storageKey(key), value)
                 }
             }
@@ -532,8 +560,8 @@ internal object PresetStore {
         .filterKeys { it.startsWith(FLUTTER_PREFIX) }
         .mapKeys { it.key.removePrefix(FLUTTER_PREFIX) }
 
-    private fun exportValue(value: Any?): Any = if (value is String && value.startsWith(DOUBLE_PREFIX)) {
-        value.removePrefix(DOUBLE_PREFIX).toDoubleOrNull() ?: value
+    private fun exportValue(value: Any?): Any = if (value is String && value.startsWith(ConfigStorageSchema.DOUBLE_PREFIX)) {
+        ConfigStorageSchema.decodeDouble(value) ?: value
     } else {
         value ?: JSONObject.NULL
     }

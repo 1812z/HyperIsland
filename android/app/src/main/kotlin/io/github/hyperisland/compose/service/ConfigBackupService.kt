@@ -1,5 +1,6 @@
 package io.github.hyperisland.compose.service
 
+import io.github.hyperisland.data.ConfigStorageSchema
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.hyperisland.compose.theme.MAX_UI_GLASS_BLUR_RADIUS
@@ -35,21 +36,18 @@ import org.json.JSONObject
 internal object ConfigBackupService {
     private const val prefsName = "FlutterSharedPreferences"
     private const val legacyStoragePrefix = "flutter."
-    private const val doublePrefix = "VGhpcyBpcyB0aGUgcHJlZml4IGZvciBEb3VibGUu"
     private const val schemaVersion = 2
     private const val appConfigPrefix = "pref_app_config_"
     private const val whitelistKey = "pref_generic_whitelist"
 
     private fun isLocalPetKey(key: String) = key == CatDenSettings.ADOPTED || key == CatDenSettings.MODEL_ID
 
-    private val exportExcludedKeys = setOf("pref_ai_api_key", "pref_home_assistant_token")
-
     fun exportJson(context: Context): String {
         val prefs = prefs(context)
         migrateLegacyPrefs(prefs)
         val settings = JSONObject()
         logicalEntries(prefs).forEach { (key, value) ->
-            if (key.startsWith("pref_") && key !in exportExcludedKeys && !isLocalPetKey(key)) {
+            if (key.startsWith("pref_") && key !in ConfigStorageSchema.privateKeys && !isLocalPetKey(key)) {
                 settings.put(key, exportValue(value))
             }
         }
@@ -143,18 +141,21 @@ internal object ConfigBackupService {
         values.forEach { (key, value) ->
             when (value) {
                 is Boolean -> editor.putBoolean(storageKey(key), value)
-                is Byte, is Short, is Int, is Long -> editor.putLong(storageKey(key), (value as Number).toLong())
-                is Float, is Double -> editor.putString(storageKey(key), doublePrefix + (value as Number).toDouble())
+                is Number -> if (ConfigStorageSchema.isDouble(key, value)) {
+                    editor.putString(storageKey(key), ConfigStorageSchema.encodeDouble(value))
+                } else {
+                    editor.putLong(storageKey(key), value.toLong())
+                }
                 is String -> editor.putString(storageKey(key), value)
             }
             count++
         }
-        if (!editor.commit()) throw IllegalStateException("SharedPreferences commit failed")
-
         val importedVersion = root.optInt("version", 1)
-        if (importedVersion < schemaVersion) count += migrateLegacyPrefs(prefs, force = true)
-        else prefs.edit().putLong(storageKey("pref_config_schema_version"), schemaVersion.toLong()).apply()
-        return count
+        if (importedVersion >= schemaVersion) {
+            editor.putLong(storageKey("pref_config_schema_version"), schemaVersion.toLong())
+        }
+        if (!editor.commit()) throw IllegalStateException("SharedPreferences commit failed")
+        return count + migrateLegacyPrefs(prefs, force = importedVersion < schemaVersion)
     }
 
     fun cleanUninstalled(context: Context): Int {
@@ -222,7 +223,12 @@ internal object ConfigBackupService {
     private fun migrateLegacyPrefs(prefs: SharedPreferences, force: Boolean = false): Int {
         val entries = logicalEntries(prefs)
         val current = (entries["pref_config_schema_version"] as? Number)?.toInt() ?: 1
-        if (!force && current >= schemaVersion) return 0
+        val migrateAllLegacyFields = force || current < schemaVersion
+        // Previous v2 backups could still contain this key because the migration did not know it.
+        val channelFields = if (migrateAllLegacyFields) ConfigStorageSchema.channelFields
+            else ConfigStorageSchema.channelFields.filterKeys { it == "status_bar_icon" }
+        val channelKeys = entries.keys.filter { key -> channelFields.values.any { key.startsWith(it.prefix) } }
+        if (!migrateAllLegacyFields && channelKeys.isEmpty()) return 0
 
         val packages = csv(entries[whitelistKey] as? String).toMutableSet()
         entries.keys.forEach { key ->
@@ -231,58 +237,75 @@ internal object ConfigBackupService {
                 else -> legacyPackageName(key)?.takeIf(String::isNotEmpty)?.let(packages::add)
             }
         }
-        var sortedPackages = packages.sortedByDescending(String::length)
-        entries.keys.forEach { key ->
-            channelFields.values.firstOrNull { key.startsWith(it.prefix) }?.let { field ->
+        val sortedPackages = packages.sortedByDescending(String::length)
+        val sortedFields = channelFields.entries.sortedByDescending { it.value.prefix.length }
+        val channelsByPackage = channelKeys.mapNotNull { key ->
+            for ((name, field) in sortedFields) {
+                if (!key.startsWith(field.prefix)) continue
                 val rest = key.removePrefix(field.prefix)
-                sortedPackages.firstOrNull { rest.startsWith("${it}_") }?.let(packages::add)
+                val pkg = sortedPackages.firstOrNull { rest.startsWith("${it}_") } ?: continue
+                val channelId = rest.substring(pkg.length + 1).takeIf(String::isNotEmpty) ?: continue
+                return@mapNotNull LegacyChannelValue(key, pkg, channelId, name, field)
             }
-        }
-        sortedPackages = packages.sortedByDescending(String::length)
+            null
+        }.groupBy(LegacyChannelValue::packageName)
 
         val editor = prefs.edit()
         var count = 0
         packages.forEach { packageName ->
             val configKey = "$appConfigPrefix$packageName"
             val config = runCatching { JSONObject(entries[configKey] as? String ?: "{}") }.getOrElse { JSONObject() }
-            count += migrateSection(config, "toast", packageName, toastFields, entries)
-            count += migrateSection(config, "notification", packageName, notificationFields, entries)
+            if (migrateAllLegacyFields) {
+                count += migrateSection(config, "toast", packageName, ConfigStorageSchema.toastFields, entries)
+                count += migrateSection(config, "notification", packageName, ConfigStorageSchema.notificationFields, entries)
+            }
 
             val channels = config.optJSONObject("channels") ?: JSONObject()
-            (entries["pref_channels_$packageName"] as? String)?.takeIf(String::isNotEmpty)?.let { raw ->
-                channels.put("enabled", JSONArray(csv(raw).toList()))
-                count++
+            if (migrateAllLegacyFields) {
+                (entries["pref_channels_$packageName"] as? String)?.takeIf(String::isNotEmpty)?.let { raw ->
+                    channels.put("enabled", JSONArray(csv(raw).toList()))
+                    count++
+                }
             }
             val channelSettings = channels.optJSONObject("settings") ?: JSONObject()
-            entries.forEach { (key, value) ->
-                channelFields.forEach { (name, field) ->
-                    val prefix = "${field.prefix}${packageName}_"
-                    if (key.startsWith(prefix)) {
-                        val channelId = key.removePrefix(prefix)
-                        val channel = channelSettings.optJSONObject(channelId) ?: JSONObject()
-                        if (value != field.defaultValue) {
-                            channel.put(name, exportValue(value))
-                            channelSettings.put(channelId, channel)
-                            count++
-                        }
-                    }
+            channelsByPackage[packageName].orEmpty().forEach { entry ->
+                val channel = channelSettings.optJSONObject(entry.channelId) ?: JSONObject()
+                val value = entries[entry.key]
+                if (value != entry.field.defaultValue && (migrateAllLegacyFields || !channel.has(entry.name))) {
+                    channel.put(entry.name, exportValue(value))
+                    channelSettings.put(entry.channelId, channel)
+                    count++
                 }
             }
             if (channelSettings.length() > 0) channels.put("settings", channelSettings)
             if (channels.length() > 0) config.put("channels", channels)
             if (config.length() > 0) editor.putString(storageKey(configKey), config.toString())
         }
-        entries.keys.filter(::isLegacyAppConfigKey).forEach { editor.remove(storageKey(it)) }
+        val migratedKeys = if (migrateAllLegacyFields) {
+            entries.keys.filter(::isLegacyAppConfigKey)
+        } else {
+            channelsByPackage.values.flatten().map(LegacyChannelValue::key)
+        }
+        if (!migrateAllLegacyFields && migratedKeys.isEmpty()) return 0
+        migratedKeys.forEach { editor.remove(storageKey(it)) }
         editor.putLong(storageKey("pref_config_schema_version"), schemaVersion.toLong())
         if (!editor.commit()) throw IllegalStateException("SharedPreferences commit failed")
         return count
     }
 
+    private data class LegacyChannelValue(
+        val key: String,
+        val packageName: String,
+        val channelId: String,
+        val name: String,
+        val field: ConfigStorageSchema.LegacyField,
+    )
+
     private fun migrateSection(
         config: JSONObject,
         sectionName: String,
         packageName: String,
-        fields: Map<String, LegacyField>,
+        fields: Map<String, ConfigStorageSchema.LegacyField>,
         entries: Map<String, Any?>,
     ): Int {
         val section = config.optJSONObject(sectionName) ?: JSONObject()
@@ -304,8 +327,8 @@ internal object ConfigBackupService {
         .filterKeys { it.startsWith(legacyStoragePrefix) }
         .mapKeys { it.key.removePrefix(legacyStoragePrefix) }
 
-    private fun exportValue(value: Any?): Any = if (value is String && value.startsWith(doublePrefix)) {
-        value.removePrefix(doublePrefix).toDoubleOrNull() ?: value
+    private fun exportValue(value: Any?): Any = if (value is String && value.startsWith(ConfigStorageSchema.DOUBLE_PREFIX)) {
+        ConfigStorageSchema.decodeDouble(value) ?: value
     } else {
         value ?: JSONObject.NULL
     }
@@ -318,7 +341,7 @@ internal object ConfigBackupService {
     }
 
     private fun legacyPackageName(key: String): String? {
-        (toastFields.values + notificationFields.values).firstOrNull { key.startsWith(it.prefix) }?.let {
+        (ConfigStorageSchema.toastFields.values + ConfigStorageSchema.notificationFields.values).firstOrNull { key.startsWith(it.prefix) }?.let {
             return key.removePrefix(it.prefix)
         }
         return key.takeIf { it.startsWith("pref_channels_") }?.removePrefix("pref_channels_")
@@ -328,7 +351,7 @@ internal object ConfigBackupService {
         key.startsWith(appConfigPrefix) || isLegacyAppConfigKey(key)
 
     private fun isLegacyAppConfigKey(key: String): Boolean =
-        legacyPackageName(key) != null || channelFields.values.any { key.startsWith(it.prefix) }
+        legacyPackageName(key) != null || ConfigStorageSchema.channelFields.values.any { key.startsWith(it.prefix) }
 
     private fun storageKey(key: String) = legacyStoragePrefix + key
     private fun prefs(context: Context) = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
@@ -336,75 +359,6 @@ internal object ConfigBackupService {
     private fun JSONArray.stringSet(): Set<String> = buildSet {
         for (index in 0 until length()) optString(index).takeIf(String::isNotEmpty)?.let(::add)
     }
-
-    private data class LegacyField(val prefix: String, val defaultValue: Any)
-
-    private val toastFields = mapOf(
-        "forward" to LegacyField("pref_toast_forward_", false),
-        "block" to LegacyField("pref_toast_block_", false),
-        "show_notification" to LegacyField("pref_toast_show_notification_", false),
-        "show_island_icon" to LegacyField("pref_toast_show_island_icon_", true),
-        "first_float" to LegacyField("pref_toast_first_float_", "default"),
-        "enable_float" to LegacyField("pref_toast_enable_float_", "default"),
-        "preserve_small_icon" to LegacyField("pref_toast_preserve_small_icon_", "default"),
-        "marquee" to LegacyField("pref_toast_marquee_", "default"),
-        "marquee_auto_hide" to LegacyField("pref_toast_marquee_auto_hide_", "default"),
-        "timeout" to LegacyField("pref_toast_timeout_", "5"),
-        "highlight_color" to LegacyField("pref_toast_highlight_color_", ""),
-        "dynamic_highlight_color" to LegacyField("pref_toast_dynamic_highlight_color_", "default"),
-        "show_left_highlight" to LegacyField("pref_toast_show_left_highlight_", "off"),
-        "show_right_highlight" to LegacyField("pref_toast_show_right_highlight_", "off"),
-        "outer_glow" to LegacyField("pref_toast_outer_glow_", "default"),
-        "out_effect_color" to LegacyField("pref_toast_out_effect_color_", ""),
-        "island_outer_glow" to LegacyField("pref_toast_island_outer_glow_", "default"),
-        "island_outer_glow_color" to LegacyField("pref_toast_island_outer_glow_color_", ""),
-        "filter_mode" to LegacyField("pref_toast_filter_mode_", "blacklist"),
-        "whitelist_keywords" to LegacyField("pref_toast_filter_whitelist_keywords_", ""),
-        "blacklist_keywords" to LegacyField("pref_toast_filter_blacklist_keywords_", ""),
-    )
-
-    private val notificationFields = mapOf(
-        "enabled" to LegacyField("pref_media_island_enabled_", true),
-        "normal_notification" to LegacyField("pref_media_island_normal_notification_", false),
-        "show_island" to LegacyField("pref_media_island_show_island_", true),
-        "outer_glow" to LegacyField("pref_media_outer_glow_", "default"),
-        "out_effect_color" to LegacyField("pref_media_out_effect_color_", ""),
-        "island_outer_glow" to LegacyField("pref_media_island_outer_glow_", "default"),
-        "island_outer_glow_color" to LegacyField("pref_media_island_outer_glow_color_", ""),
-    )
-
-    private val channelFields = mapOf(
-        "template" to LegacyField("pref_channel_template_", "notification_island"),
-        "renderer" to LegacyField("pref_channel_renderer_", "image_text_with_buttons_4"),
-        "icon" to LegacyField("pref_channel_icon_", "auto"),
-        "focus" to LegacyField("pref_channel_focus_", "default"),
-        "show_notification" to LegacyField("pref_channel_show_notification_", "on"),
-        "show_island_icon" to LegacyField("pref_channel_show_island_icon_", "default"),
-        "first_float" to LegacyField("pref_channel_first_float_", "default"),
-        "enable_float" to LegacyField("pref_channel_enable_float_", "default"),
-        "timeout" to LegacyField("pref_channel_timeout_", "5"),
-        "marquee" to LegacyField("pref_channel_marquee_", "default"),
-        "marquee_auto_hide" to LegacyField("pref_channel_marquee_auto_hide_", "default"),
-        "restore_lockscreen" to LegacyField("pref_channel_restore_lockscreen_", "default"),
-        "highlight_color" to LegacyField("pref_channel_highlight_color_", ""),
-        "dynamic_highlight_color" to LegacyField("pref_channel_dynamic_highlight_color_", "default"),
-        "show_left_highlight" to LegacyField("pref_channel_show_left_highlight_", "off"),
-        "show_right_highlight" to LegacyField("pref_channel_show_right_highlight_", "off"),
-        "show_left_narrow_font" to LegacyField("pref_channel_show_left_narrow_font_", "off"),
-        "show_right_narrow_font" to LegacyField("pref_channel_show_right_narrow_font_", "off"),
-        "outer_glow" to LegacyField("pref_channel_outer_glow_", "default"),
-        "island_outer_glow" to LegacyField("pref_channel_island_outer_glow_", "default"),
-        "island_outer_glow_color" to LegacyField("pref_channel_island_outer_glow_color_", ""),
-        "out_effect_color" to LegacyField("pref_channel_out_effect_color_", ""),
-        "focus_custom" to LegacyField("pref_channel_focus_custom_", ""),
-        "island_custom" to LegacyField("pref_channel_island_custom_", ""),
-        "aod_text" to LegacyField("pref_channel_aod_text_", "default"),
-        "aod_custom" to LegacyField("pref_channel_aod_custom_", ""),
-        "filter_mode" to LegacyField("pref_channel_filter_mode_", "blacklist"),
-        "whitelist_keywords" to LegacyField("pref_channel_filter_whitelist_keywords_", ""),
-        "blacklist_keywords" to LegacyField("pref_channel_filter_blacklist_keywords_", ""),
-        "island_enabled" to LegacyField("pref_channel_island_enabled_", "true"),
-    )
 }
 
 internal class InvalidConfigException : IllegalArgumentException()

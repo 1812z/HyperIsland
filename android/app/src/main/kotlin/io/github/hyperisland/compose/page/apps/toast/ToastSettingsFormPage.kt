@@ -632,10 +632,11 @@ private fun timeoutSummary(value: String?, defaultValue: Int, isBatch: Boolean, 
     else -> stringResource(R.string.seconds_value, value?.toIntOrNull() ?: defaultValue)
 }
 
+@Composable
 private fun keywordSummary(values: List<String>?, isBatch: Boolean, noChange: String): String? = when {
     values == null && isBatch -> noChange
     values.isNullOrEmpty() -> null
-    else -> values.joinToString("、")
+    else -> stringResource(R.string.keyword_count, values.size)
 }
 
 private enum class ToastColorTarget { Highlight, FocusGlow, IslandGlow }

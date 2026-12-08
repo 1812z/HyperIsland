@@ -1,5 +1,6 @@
 package io.github.hyperisland.compose.page.settings
 
+import kotlinx.coroutines.NonCancellable
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -469,7 +470,27 @@ internal fun PresetConfigPage(
     fun selectTab(target: PresetTab) {
         scope.launch { pagerState.animateScrollToPage(target.ordinal) }
     }
-    val localPresets = remember(reload, context) { PresetStore.loadLocal(context) }
+    val localPresets by produceState(emptyList<ConfigPreset>(), context, reload) {
+        value = withContext(Dispatchers.IO) { PresetStore.loadLocal(context) }
+    }
+    var savingLocally by remember { mutableStateOf(false) }
+
+    fun <T> runLocalAction(action: () -> T, onComplete: (T) -> Unit) {
+        if (savingLocally) return
+        savingLocally = true
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { action() }
+                onComplete(result)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                scope.launch { snackbarState.showSnackbar(context.getString(R.string.preset_update_failed)) }
+            } finally {
+                savingLocally = false
+            }
+        }
+    }
     val cloudPresets = presetCloudState.presets
 
     val cloudLoadFailed = stringResource(R.string.preset_cloud_load_failed)
@@ -508,7 +529,7 @@ internal fun PresetConfigPage(
                         // 404：云端这条已经不存在了（被管理员删掉）。就地摘掉在线 id 降级成新的本地
                         // 配置——留着它，卡片会一直顶着「审核中」水印，而且再也更新不出去。
                         if (error.isGoneOnHub()) {
-                            PresetStore.detachLocalHub(context, preset.hubId)
+                            withContext(Dispatchers.IO) { PresetStore.detachLocalHub(context, preset.hubId) }
                             PresetHubStatusState.forget(preset.hubId)
                             changed = true
                         }
@@ -544,14 +565,16 @@ internal fun PresetConfigPage(
             ) {
                 continue
             }
-            PresetStore.updateLocalHub(
-                context,
-                preset.hubId,
-                resolved.status,
-                resolved.downloads,
-                resolved.rejectReason,
-                resolved.version,
-            )
+            withContext(Dispatchers.IO) {
+                PresetStore.updateLocalHub(
+                    context,
+                    preset.hubId,
+                    resolved.status,
+                    resolved.downloads,
+                    resolved.rejectReason,
+                    resolved.version,
+                )
+            }
             changed = true
         }
         if (changed) reload++
@@ -575,35 +598,38 @@ internal fun PresetConfigPage(
             ?.getItemAt(0)
             ?.coerceToText(context)
             ?.toString()
-        val preset = text?.takeIf { it.isNotBlank() }
-            ?.let { runCatching { ConfigPreset.fromJson(JSONObject(it)) }.getOrNull() }
-            ?.takeIf { it.title.isNotBlank() }
-        when {
-            text.isNullOrBlank() -> scope.launch {
-                snackbarState.showSnackbar(context.getString(R.string.preset_import_empty))
-            }
-            preset == null -> scope.launch {
-                snackbarState.showSnackbar(context.getString(R.string.preset_import_failed))
-            }
-            else -> {
-                // hubId / hubStatus 属于「上传它的那台设备」，导入的一律清掉：
-                // 否则卡片会误显示云朵/审核中水印，点上传还会拿着别人的 id 去更新（403）。
-                val local = preset.copy(
-                    id = UUID.randomUUID().toString(),
-                    local = true,
-                    downloads = 0L,
-                    hubId = "",
-                    hubStatus = "",
-                )
-                PresetStore.saveLocal(context, local)
-                reload++
-                // 导入进来的是本地预设，切到「我的」才看得到。
-                selectTab(PresetTab.Mine)
-                scope.launch {
-                    snackbarState.showSnackbar(context.getString(R.string.preset_import_success, local.title))
-                }
-            }
+        if (text.isNullOrBlank()) {
+            scope.launch { snackbarState.showSnackbar(context.getString(R.string.preset_import_empty)) }
+            return
         }
+        runLocalAction(
+            action = {
+                runCatching { ConfigPreset.fromJson(JSONObject(text)) }.getOrNull()
+                    ?.takeIf { it.title.isNotBlank() }
+                    ?.let { preset ->
+                        // 云端归属只属于原上传设备。
+                        preset.copy(
+                            id = UUID.randomUUID().toString(),
+                            local = true,
+                            downloads = 0L,
+                            hubId = "",
+                            hubStatus = "",
+                            hubRejectReason = "",
+                        ).also { PresetStore.saveLocal(context, it) }
+                    }
+            },
+            onComplete = { local ->
+                if (local == null) {
+                    scope.launch { snackbarState.showSnackbar(context.getString(R.string.preset_import_failed)) }
+                } else {
+                    reload++
+                    selectTab(PresetTab.Mine)
+                    scope.launch {
+                        snackbarState.showSnackbar(context.getString(R.string.preset_import_success, local.title))
+                    }
+                }
+            },
+        )
     }
     LaunchedEffect(Unit) {
         presetCloudState.ensureLoaded()
@@ -787,23 +813,28 @@ internal fun PresetConfigPage(
         show = showNewSheet,
         sectionTree = sectionTree,
         sectionCounts = sectionCounts,
-        onDismiss = { showNewSheet = false },
+        onDismiss = { if (!savingLocally) showNewSheet = false },
         onSave = { title, content, author, selectedLeafIds ->
-            val preset = ConfigPreset(
-                id = UUID.randomUUID().toString(),
-                title = title,
-                content = content,
-                author = author,
-                downloads = 0L,
-                local = true,
-                createdAt = System.currentTimeMillis(),
-                sections = PresetStore.snapshot(context, selectedLeafIds),
+            runLocalAction(
+                action = {
+                    val preset = ConfigPreset(
+                        id = UUID.randomUUID().toString(),
+                        title = title,
+                        content = content,
+                        author = author,
+                        downloads = 0L,
+                        local = true,
+                        createdAt = System.currentTimeMillis(),
+                        sections = PresetStore.snapshot(context, selectedLeafIds),
+                    )
+                    PresetStore.saveLocal(context, preset)
+                },
+                onComplete = {
+                    reload++
+                    selectTab(PresetTab.Mine)
+                    showNewSheet = false
+                },
             )
-            PresetStore.saveLocal(context, preset)
-            reload++
-            // 新建的只会落在「我的」：留在热门 / 最新会让人以为没保存成功。
-            selectTab(PresetTab.Mine)
-            showNewSheet = false
         },
     )
 
@@ -811,11 +842,15 @@ internal fun PresetConfigPage(
         show = showResetDialog,
         sections = sectionTree,
         counts = sectionCounts,
-        onDismiss = { showResetDialog = false },
+        onDismiss = { if (!savingLocally) showResetDialog = false },
         onApply = { selected ->
-            PresetStore.reset(context, selected)
-            showResetDialog = false
-            scope.launch { snackbarState.showSnackbar(context.getString(R.string.preset_reset_success)) }
+            runLocalAction(
+                action = { PresetStore.reset(context, selected) },
+                onComplete = {
+                    showResetDialog = false
+                    scope.launch { snackbarState.showSnackbar(context.getString(R.string.preset_reset_success)) }
+                },
+            )
         },
     )
 
@@ -824,7 +859,7 @@ internal fun PresetConfigPage(
             show = applySheetShown,
             preset = preset,
             browserImport = browserImport,
-            onDismiss = { applySheetShown = false },
+            onDismiss = { if (!savingLocally) applySheetShown = false },
             onDismissFinished = {
                 applyTarget = null
                 // sheet 里可能刚缓存过云端正文（或反之），角标要跟着重算。
@@ -841,9 +876,13 @@ internal fun PresetConfigPage(
                 }
             },
             onDeleteConfirmed = {
-                PresetStore.deleteLocal(context, preset.id)
-                reload++
-                applySheetShown = false
+                runLocalAction(
+                    action = { PresetStore.deleteLocal(context, preset.id) },
+                    onComplete = {
+                        reload++
+                        applySheetShown = false
+                    },
+                )
             },
             onModifyRequest = { target ->
                 modifyTarget = target
@@ -860,26 +899,27 @@ internal fun PresetConfigPage(
                 applySheetShown = false
             },
             onApply = { effective, selectedSectionIds ->
-                PresetStore.apply(context, effective, selectedSectionIds)
-                appliedCount = effective.sections
-                    .filterKeys { it in selectedSectionIds }
-                    .values
-                    .sumOf { it.length() }
-                applySheetShown = false
+                runLocalAction(
+                    action = {
+                        PresetStore.apply(context, effective, selectedSectionIds)
+                        effective.sections.filterKeys { it in selectedSectionIds }.values.sumOf { it.length() }
+                    },
+                    onComplete = { count ->
+                        appliedCount = count
+                        applySheetShown = false
+                    },
+                )
             },
             onSaveContent = { updated ->
-                PresetStore.saveLocal(context, updated)
+                withContext(Dispatchers.IO) { PresetStore.updateLocalContent(context, updated) }
                 reload++
             },
             onUploaded = { updated ->
-                // 记下服务端签发的在线 id 与待审状态：下次点上传自动变成更新，卡片也会显示状态水印。
-                PresetStore.saveLocal(context, updated)
+                withContext(NonCancellable + Dispatchers.IO) { PresetStore.updateLocalAfterUpload(context, updated) }
                 reload++
             },
             onHubDetached = { deadHubId ->
-                // 云端那条已被移除：就地摘掉在线 id，把它降级成全新的本地配置。
-                // 用 detachLocalHub 而不是 saveLocal——后者是新建语义，会把条目挪到列表最前。
-                PresetStore.detachLocalHub(context, deadHubId)
+                withContext(Dispatchers.IO) { PresetStore.detachLocalHub(context, deadHubId) }
                 reload++
             },
             onSheetMessage = { message ->
@@ -897,23 +937,28 @@ internal fun PresetConfigPage(
             sectionCounts = sectionCounts,
             initial = target,
             titleRes = R.string.preset_modify_config,
-            onDismiss = { modifySheetShown = false },
+            onDismiss = { if (!savingLocally) modifySheetShown = false },
             onSave = { title, content, author, selectedLeafIds ->
-                PresetStore.saveLocal(
-                    context,
-                    target.copy(
-                        title = title,
-                        content = content,
-                        author = author,
-                        // 重新从当前配置快照：选中的分节被整体覆盖，没选中的直接去掉。
-                        sections = PresetStore.snapshot(context, selectedLeafIds),
-                    ),
+                runLocalAction(
+                    action = {
+                        PresetStore.saveLocal(
+                            context,
+                            target.copy(
+                                title = title,
+                                content = content,
+                                author = author,
+                                sections = PresetStore.snapshot(context, selectedLeafIds),
+                            ),
+                        )
+                    },
+                    onComplete = {
+                        reload++
+                        modifySheetShown = false
+                        scope.launch {
+                            snackbarState.showSnackbar(context.getString(R.string.preset_modify_success, title))
+                        }
+                    },
                 )
-                reload++
-                modifySheetShown = false
-                scope.launch {
-                    snackbarState.showSnackbar(context.getString(R.string.preset_modify_success, title))
-                }
             },
         )
     }
@@ -1325,10 +1370,10 @@ private fun ApplyPresetBottomSheet(
     onModifyRequest: (ConfigPreset) -> Unit,
     onCopy: (ConfigPreset) -> Unit,
     onApply: (ConfigPreset, Set<String>) -> Unit,
-    onSaveContent: (ConfigPreset) -> Unit,
-    onUploaded: (ConfigPreset) -> Unit,
+    onSaveContent: suspend (ConfigPreset) -> Unit,
+    onUploaded: suspend (ConfigPreset) -> Unit,
     /** 云端那条已经不存在时回调，参数是失效的在线 id：由页面摘掉关联并刷新列表。 */
-    onHubDetached: (String) -> Unit,
+    onHubDetached: suspend (String) -> Unit,
     onSheetMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -1346,6 +1391,7 @@ private fun ApplyPresetBottomSheet(
     var updating by remember(preset) { mutableStateOf(false) }
 
     var uploading by remember(preset) { mutableStateOf(false) }
+    var savingContent by remember(preset) { mutableStateOf(false) }
 
     // 云端在线 id：初始取本地记录，上传成功后立刻回填，同一次会话里再点上传即走更新。
     var hubId by remember(preset) { mutableStateOf(preset.hubId) }
@@ -1464,59 +1510,66 @@ private fun ApplyPresetBottomSheet(
         if (uploading) return
         scope.launch {
             uploading = true
-            val deviceId = withContext(Dispatchers.IO) { PresetStore.deviceId(context) }
-            val target = hubId.takeIf { it.isNotBlank() }
-            val message = runCatching {
-                HubClient.upload(effective, deviceId, target)
-            }.fold(
-                onSuccess = { response ->
-                    response.optString("id").takeIf { it.isNotBlank() }?.let { onlineId ->
-                        // 保留当前（可能已编辑过的）内容，只补上在线 id、服务端定下的版本号与待审状态：
-                        // 无论新建还是更新，服务端都会重新审核，所以卡片随即显示「审核中」水印，
-                        // 上一次的拒绝原因也一并清掉（服务端已作废那次审核结论）。
-                        // 下载量原样带过去 —— 更新只是让这条配置回到待审，历史累计并没有清零，
-                        // 服务端也照旧认它（见 api/my-configs/[id].js）。
-                        val updated = effective.copy(
-                            hubId = onlineId,
-                            version = response.optString("version").ifBlank { effective.version },
-                            hubStatus = HUB_STATUS_PENDING,
-                            hubRejectReason = "",
+            try {
+                val deviceId = withContext(Dispatchers.IO) { PresetStore.deviceId(context) }
+                val target = hubId.takeIf { it.isNotBlank() }
+                val message = runCatching {
+                    HubClient.upload(effective, deviceId, target)
+                }.onFailure { if (it is CancellationException) throw it }.fold(
+                    onSuccess = { response ->
+                        response.optString("id").takeIf { it.isNotBlank() }?.let { onlineId ->
+                            // 保留当前（可能已编辑过的）内容，只补上在线 id、服务端定下的版本号与待审状态：
+                            // 无论新建还是更新，服务端都会重新审核，所以卡片随即显示「审核中」水印，
+                            // 上一次的拒绝原因也一并清掉（服务端已作废那次审核结论）。
+                            // 下载量原样带过去 —— 更新只是让这条配置回到待审，历史累计并没有清零，
+                            // 服务端也照旧认它（见 api/my-configs/[id].js）。
+                            val updated = effective.copy(
+                                hubId = onlineId,
+                                version = response.optString("version").ifBlank { effective.version },
+                                hubStatus = HUB_STATUS_PENDING,
+                                hubRejectReason = "",
+                            )
+                            hubId = onlineId
+                            editedPreset = updated
+                            // 作废该 id 的查询节流，让随后的刷新立刻能拿到最新状态。
+                            PresetHubStatusState.forget(onlineId)
+                            onUploaded(updated)
+                        }
+                        context.getString(
+                            if (target != null) R.string.preset_update_success else R.string.preset_upload_success,
                         )
-                        hubId = onlineId
-                        editedPreset = updated
-                        // 作废该 id 的查询节流，让随后的刷新立刻能拿到最新状态。
-                        PresetHubStatusState.forget(onlineId)
-                        onUploaded(updated)
-                    }
-                    context.getString(
-                        if (target != null) R.string.preset_update_success else R.string.preset_upload_success,
-                    )
-                },
-                onFailure = { error ->
-                    // 404：云端这条已经不存在了（多半被管理员删掉）。本地记的在线 id 从此是死链——
-                    // 留着它，卡片会一直顶着云朵 / 审核中水印，而且每次点上传都会拿它去更新、必然失败。
-                    // 于是就地摘掉这层关联，降级回一条全新的本地配置，下次上传即走新建。
-                    if (target != null && error.isGoneOnHub()) {
-                        val detached = effective.copy(
-                            hubId = "",
-                            hubStatus = "",
-                            hubRejectReason = "",
-                            version = "",
-                            downloads = 0L,
-                        )
-                        hubId = ""
-                        editedPreset = detached
-                        // 该 id 已作废，顺手丢掉它的查询节流记录。
-                        PresetHubStatusState.forget(target)
-                        onHubDetached(target)
-                        context.getString(R.string.preset_update_removed)
-                    } else {
-                        uploadErrorMessage(context, error)
-                    }
-                },
-            )
-            uploading = false
-            onSheetMessage(message)
+                    },
+                    onFailure = { error ->
+                        // 404：云端这条已经不存在了（多半被管理员删掉）。本地记的在线 id 从此是死链——
+                        // 留着它，卡片会一直顶着云朵 / 审核中水印，而且每次点上传都会拿它去更新、必然失败。
+                        // 于是就地摘掉这层关联，降级回一条全新的本地配置，下次上传即走新建。
+                        if (target != null && error.isGoneOnHub()) {
+                            val detached = effective.copy(
+                                hubId = "",
+                                hubStatus = "",
+                                hubRejectReason = "",
+                                version = "",
+                                downloads = 0L,
+                            )
+                            hubId = ""
+                            editedPreset = detached
+                            // 该 id 已作废，顺手丢掉它的查询节流记录。
+                            PresetHubStatusState.forget(target)
+                            onHubDetached(target)
+                            context.getString(R.string.preset_update_removed)
+                        } else {
+                            uploadErrorMessage(context, error)
+                        }
+                    },
+                )
+                onSheetMessage(message)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                onSheetMessage(context.getString(R.string.preset_update_failed))
+            } finally {
+                uploading = false
+            }
         }
     }
 
@@ -1746,9 +1799,22 @@ private fun ApplyPresetBottomSheet(
                                             // 保存只落到本地；同时在 sheet 内留一份，
                                             // 保证紧接着点「上传」传的是编辑后的内容。
                                             val updated = buildEdited(effective, draft, deletedKeys)
-                                            editedPreset = updated
-                                            onSaveContent(updated)
-                                            savedMessage = true
+                                            if (!savingContent) {
+                                                savingContent = true
+                                                scope.launch {
+                                                    try {
+                                                        onSaveContent(updated)
+                                                        editedPreset = updated
+                                                        savedMessage = true
+                                                    } catch (e: CancellationException) {
+                                                        throw e
+                                                    } catch (_: Exception) {
+                                                        onSheetMessage(context.getString(R.string.preset_update_failed))
+                                                    } finally {
+                                                        savingContent = false
+                                                    }
+                                                }
+                                            }
                                         },
                                         modifier = Modifier.weight(1f),
                                         colors = ButtonDefaults.buttonColorsPrimary(),
@@ -2000,7 +2066,7 @@ private fun ApplyPresetBottomSheet(
                                                 onClick = {
                                                     if (hubId.isBlank()) submitUpload() else showUpdateConfirm = true
                                                 },
-                                                enabled = !uploading,
+                                                enabled = !uploading && !savingContent,
                                                 modifier = Modifier.weight(1f),
                                                 colors = presetButtonColors(),
                                             ) {
@@ -2157,7 +2223,9 @@ private fun appSectionCount(id: String, values: JSONObject?): Int =
 private fun configSectionTitle(id: String): String {
     val context = LocalContext.current
     parseAppConfigLeafId(id)?.let { (kind, packageName) ->
-        val label = remember(packageName) { PresetStore.appLabel(context, packageName) }
+        val label by produceState(packageName, context, packageName) {
+            value = withContext(Dispatchers.IO) { PresetStore.appLabel(context, packageName) }
+        }
         return stringResource(kind.titleRes) + " · " + label
     }
     return findConfigSection(id)?.let { stringResource(it.titleRes) } ?: id

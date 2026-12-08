@@ -1451,7 +1451,7 @@ object KeepIslandHook : BaseHook() {
         )
         val aodRemoteViews = buildRemoteViews(PanelPalette.AOD, darkChart)
         return FocusContent(
-            title = "性能概览",
+            title = moduleContext.getString(R.string.keep_panel_performance_title),
             content = "$cpuText · $memoryText",
             remoteViews = lightRemoteViews,
             nightRemoteViews = darkRemoteViews,
@@ -1498,7 +1498,7 @@ object KeepIslandHook : BaseHook() {
                     .joinToString(" "),
             )
             setTextViewText(R.id.device_chipset, snapshot.chipset)
-            setTextViewText(R.id.device_uptime, "运行时间 ${snapshot.uptime}")
+            setTextViewText(R.id.device_uptime, moduleContext.getString(R.string.keep_panel_uptime, snapshot.uptime))
             setTextViewText(R.id.device_cpu_value, cpuText)
             setTextViewText(R.id.device_memory_value, memoryText)
             setProgressBar(R.id.device_cpu_progress, 100, cpuPercent, false)
@@ -1601,9 +1601,9 @@ object KeepIslandHook : BaseHook() {
             setTextViewText(
                 R.id.charging_mode,
                 if (!snapshot.isCharging && chargingChartMode == ChargingChartMode.POWER) {
-                    "耗电"
+                    moduleContext.getString(R.string.island_panel_discharging)
                 } else {
-                    chargingChartMode.label
+                    moduleContext.getString(chargingChartMode.labelRes)
                 },
             )
             setTextViewText(
@@ -1633,7 +1633,9 @@ object KeepIslandHook : BaseHook() {
             interactive = false,
         )
         return FocusContent(
-            title = if (snapshot.isCharging) "充电" else "耗电",
+            title = moduleContext.getString(
+                if (snapshot.isCharging) R.string.island_panel_charging else R.string.island_panel_discharging,
+            ),
             content = primaryText,
             remoteViews = lightRemoteViews,
             nightRemoteViews = darkRemoteViews,
@@ -2563,14 +2565,14 @@ object KeepIslandHook : BaseHook() {
     }
 
     private enum class ChargingChartMode(
-        val label: String,
+        val labelRes: Int,
         val darkColor: Int,
         val lightColor: Int,
         val defaultMax: Double,
     ) {
-        POWER("功率", Color.rgb(93, 220, 145), Color.rgb(20, 125, 68), 20.0),
-        LEVEL("电量", Color.rgb(100, 190, 255), Color.rgb(0, 103, 170), 100.0),
-        TEMPERATURE("温度", Color.rgb(255, 176, 90), Color.rgb(174, 78, 0), 45.0);
+        POWER(R.string.island_panel_power, Color.rgb(93, 220, 145), Color.rgb(20, 125, 68), 20.0),
+        LEVEL(R.string.island_panel_battery_level, Color.rgb(100, 190, 255), Color.rgb(0, 103, 170), 100.0),
+        TEMPERATURE(R.string.island_panel_temperature, Color.rgb(255, 176, 90), Color.rgb(174, 78, 0), 45.0);
 
         fun color(darkMode: Boolean): Int = if (darkMode) darkColor else lightColor
 

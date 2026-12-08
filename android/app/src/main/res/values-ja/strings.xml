@@ -1225,4 +1225,13 @@
     <string name="ext_status_bar_scroll_double_tap">ダブルタップ</string>
     <string name="ext_status_bar_scroll_disabled">無効</string>
     <string name="ext_status_bar_scroll_long_press">長押し</string>
+    <string name="keep_panel_performance_title">パフォーマンス概要</string>
+    <string name="keep_panel_uptime">稼働時間 %1$s</string>
+    <string name="island_panel_charging">充電中</string>
+    <string name="island_panel_discharging">放電中</string>
+    <string name="island_panel_power">電力</string>
+    <string name="island_panel_current">電流</string>
+    <string name="island_panel_voltage">電圧</string>
+    <string name="island_panel_battery_level">バッテリー残量</string>
+    <string name="island_panel_temperature">温度</string>
 </resources>

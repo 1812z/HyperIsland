@@ -1492,4 +1492,13 @@
     <string name="ext_status_bar_scroll_double_tap">双击</string>
     <string name="ext_status_bar_scroll_disabled">禁用</string>
     <string name="ext_status_bar_scroll_long_press">长按</string>
+    <string name="keep_panel_performance_title">性能概览</string>
+    <string name="keep_panel_uptime">运行时间 %1$s</string>
+    <string name="island_panel_charging">充电</string>
+    <string name="island_panel_discharging">耗电</string>
+    <string name="island_panel_power">功率</string>
+    <string name="island_panel_current">电流</string>
+    <string name="island_panel_voltage">电压</string>
+    <string name="island_panel_battery_level">电量</string>
+    <string name="island_panel_temperature">温度</string>
 </resources>

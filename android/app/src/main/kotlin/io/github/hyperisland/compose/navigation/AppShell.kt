@@ -255,11 +255,17 @@ internal fun HyperIslandApp(
         extensionSubDetail = detail
     }
 
-    fun openSettingsDetail(detail: SettingsDetail) {
-        batchChannelTarget = null
-        batchToastPackages = null
-        visibleChannelApp = null
-        visibleToastApp = null
+    fun openRootDetail(
+        detail: SettingsDetail? = null,
+        channelApp: InstalledApp? = null,
+        toastApp: InstalledApp? = null,
+        batchChannels: BatchChannelTarget? = null,
+        batchToast: Set<String>? = null,
+    ) {
+        batchChannelTarget = batchChannels
+        batchToastPackages = batchToast
+        visibleChannelApp = channelApp
+        visibleToastApp = toastApp
         visibleChannelEditor = null
         mediaShown = false
         materialShown = false
@@ -272,6 +278,8 @@ internal fun HyperIslandApp(
         visibleDetail = detail
         detailShown = true
     }
+
+    fun openSettingsDetail(detail: SettingsDetail) = openRootDetail(detail = detail)
 
     LaunchedEffect(presetImportId) {
         if (presetImportId != null) openSettingsDetail(SettingsDetail.Preset)
@@ -396,12 +404,8 @@ internal fun HyperIslandApp(
     }
 
     fun closeDetail() {
-        extensionSubDetail = null
+        // The exiting layer still renders this route until its transition completes.
         detailShown = false
-        themeSubpageShown = false
-        petModelsShown = false
-        batchChannelTarget = null
-        batchToastPackages = null
     }
 
     LaunchedEffect(bottomBarHidden, rootNavigationState.isBackActive) {
@@ -425,11 +429,7 @@ internal fun HyperIslandApp(
         enabled = detailShown && !nestedDetailShown,
         state = detailNavigationState,
         maxTranslationPercent = predictiveBackMaxTranslation.value,
-        onDismiss = {
-            detailShown = false
-            batchChannelTarget = null
-            batchToastPackages = null
-        },
+        onDismiss = ::closeDetail,
         additionalCommitAnimation = { _, _ ->
             bottomBarProgress.animateTo(
                 0f,
@@ -513,16 +513,7 @@ internal fun HyperIslandApp(
                                         appsSelectedMode = 1
                                         pagerScope.launch { pagerState.animateScrollToPage(destinations.indexOf(RootDestination.Apps)) }
                                     },
-                                    onOpenDonors = {
-                                        batchChannelTarget = null
-                                        batchToastPackages = null
-                                        visibleChannelApp = null
-                                        visibleToastApp = null
-                                        extensionDetail = null
-                                        extensionSubDetail = null
-                                        visibleDetail = SettingsDetail.Donors
-                                        detailShown = true
-                                    },
+                                    onOpenDonors = { openSettingsDetail(SettingsDetail.Donors) },
                                 )
                                 RootDestination.Apps -> AppsPage(
                                     prefs = prefs,
@@ -531,38 +522,10 @@ internal fun HyperIslandApp(
                                     isActive = pagerState.targetPage == page,
                                     selectedMode = appsSelectedMode,
                                     onSelectedModeChange = { appsSelectedMode = it },
-                                    onOpenChannels = { app ->
-                                        batchChannelTarget = null
-                                        batchToastPackages = null
-                                        visibleDetail = null
-                                        visibleToastApp = null
-                                        visibleChannelApp = app
-                                        detailShown = true
-                                    },
-                                    onOpenToastSettings = { app ->
-                                        batchChannelTarget = null
-                                        batchToastPackages = null
-                                        visibleDetail = null
-                                        visibleChannelApp = null
-                                        visibleToastApp = app
-                                        detailShown = true
-                                    },
-                                    onOpenBatchChannelSettings = { packages ->
-                                        batchToastPackages = null
-                                        visibleDetail = null
-                                        visibleChannelApp = null
-                                        visibleToastApp = null
-                                        batchChannelTarget = BatchChannelTarget.Apps(packages)
-                                        detailShown = true
-                                    },
-                                    onOpenBatchToastSettings = { packages ->
-                                        batchChannelTarget = null
-                                        visibleDetail = null
-                                        visibleChannelApp = null
-                                        visibleToastApp = null
-                                        batchToastPackages = packages
-                                        detailShown = true
-                                    },
+                                    onOpenChannels = { app -> openRootDetail(channelApp = app) },
+                                    onOpenToastSettings = { app -> openRootDetail(toastApp = app) },
+                                    onOpenBatchChannelSettings = { packages -> openRootDetail(batchChannels = BatchChannelTarget.Apps(packages)) },
+                                    onOpenBatchToastSettings = { packages -> openRootDetail(batchToast = packages) },
                                 )
                                 RootDestination.Settings -> SettingsPage(
                                     prefs = prefs,
@@ -582,38 +545,10 @@ internal fun HyperIslandApp(
                                     isActive = pagerState.currentPage == page,
                                     isCheckingUpdate = isCheckingUpdate,
                                     onCheckUpdate = { requestUpdateCheck(showUpToDate = true) },
-                                    onOpenBackupRestore = {
-                                        batchChannelTarget = null
-                                        batchToastPackages = null
-                                        visibleChannelApp = null
-                                        visibleToastApp = null
-                                        visibleDetail = SettingsDetail.BackupRestore
-                                        detailShown = true
-                                    },
-                                    onOpenReferences = {
-                                        batchChannelTarget = null
-                                        batchToastPackages = null
-                                        visibleChannelApp = null
-                                        visibleToastApp = null
-                                        visibleDetail = SettingsDetail.References
-                                        detailShown = true
-                                    },
-                                    onOpenDebugTools = {
-                                        batchChannelTarget = null
-                                        batchToastPackages = null
-                                        visibleChannelApp = null
-                                        visibleToastApp = null
-                                        visibleDetail = SettingsDetail.DebugTools
-                                        detailShown = true
-                                    },
-                                    onOpenChangelog = {
-                                        batchChannelTarget = null
-                                        batchToastPackages = null
-                                        visibleChannelApp = null
-                                        visibleToastApp = null
-                                        visibleDetail = SettingsDetail.Changelog
-                                        detailShown = true
-                                    },
+                                    onOpenBackupRestore = { openSettingsDetail(SettingsDetail.BackupRestore) },
+                                    onOpenReferences = { openSettingsDetail(SettingsDetail.References) },
+                                    onOpenDebugTools = { openSettingsDetail(SettingsDetail.DebugTools) },
+                                    onOpenChangelog = { openSettingsDetail(SettingsDetail.Changelog) },
                                 )
                                 null -> Unit
                             }
