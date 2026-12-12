@@ -97,7 +97,7 @@ JDK 21 と Android SDK がインストールされていることを確認後、
 
 ## 📄 ライセンス
 
-このプロジェクトは [GNU GPL v3.0](LICENSE) に基づき公開しています。三島表示のコードと従来のライセンスは[第三者ライセンス表示](THIRD_PARTY_NOTICES.md)をご確認ください。
+過去のリリースと同梱コンポーネントについては、[ライセンス情報](LICENSE)と[第三者ライセンス表示](THIRD_PARTY_NOTICES.md)を参照してください。
 
 <div align="center">
 
@@ -106,3 +106,12 @@ Made with ❤️ for HyperOS users
 [![Star History](https://img.shields.io/github/stars/1812z/HyperIsland?style=social)](https://github.com/1812z/HyperIsland)
 
 </div>
+
+---
+
+## Donate
+
+HyperIsland の開発を支援する
+
+- **USDT / BNB (BSC · BEP-20)**
+- `0x60b625449F52FbFa7A1907DD8Ea4c04000080044`

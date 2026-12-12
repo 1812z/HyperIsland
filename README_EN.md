@@ -98,7 +98,7 @@ Make sure JDK 21 and the Android SDK are installed, then run:
 
 ## 📄 License
 
-This project is licensed under the [GNU GPL v3.0](LICENSE). See the [third-party notices](THIRD_PARTY_NOTICES.md) for the three-island code and earlier licenses.
+See the [licensing notices](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md) for earlier releases and bundled components.
 
 <div align="center">
 
@@ -107,3 +107,12 @@ Made with ❤️ for HyperOS users
 [![Star History](https://img.shields.io/github/stars/1812z/HyperIsland?style=social)](https://github.com/1812z/HyperIsland)
 
 </div>
+
+---
+
+## Donate
+
+Support HyperIsland development
+
+- **USDT / BNB (BSC · BEP-20)**
+- `0x60b625449F52FbFa7A1907DD8Ea4c04000080044`

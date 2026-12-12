@@ -99,7 +99,7 @@
 
 ## 📄 许可证
 
-本项目基于 [GNU GPL v3.0](LICENSE) 开源。三岛代码来源、变更与原许可证见[第三方声明](THIRD_PARTY_NOTICES.md)。
+历史版本和第三方组件的授权信息见[许可证说明](LICENSE)及[第三方声明](THIRD_PARTY_NOTICES.md)。
 
 <div align="center">
 
@@ -108,3 +108,12 @@ Made with ❤️ for HyperOS users
 [![Star History](https://img.shields.io/github/stars/1812z/HyperIsland?style=social)](https://github.com/1812z/HyperIsland)
 
 </div>
+
+---
+
+## Donate
+
+支持 HyperIsland 开发
+
+- **USDT / BNB (BSC · BEP-20)**
+- `0x60b625449F52FbFa7A1907DD8Ea4c04000080044`

@@ -100,7 +100,7 @@ JDK 21 ve Android SDK'nın kurulu olduğundan emin olun, ardından komutu çalı
 
 ## 📄 Lisans
 
-Bu proje [GNU GPL v3.0](LICENSE) altında yayımlanır. Üç ada kodu ve önceki lisanslar için [üçüncü taraf bildirimlerine](THIRD_PARTY_NOTICES.md) bakın.
+Önceki sürümler ve üçüncü taraf bileşenler için [lisans bilgilerine](LICENSE) ve [üçüncü taraf bildirimlerine](THIRD_PARTY_NOTICES.md) bakın.
 
 <div align="center">
 
@@ -109,3 +109,12 @@ HyperOS kullanıcıları için ❤️ ile yapılmıştır
 [![Star History](https://img.shields.io/github/stars/1812z/HyperIsland?style=social)](https://github.com/1812z/HyperIsland)
 
 </div>
+
+---
+
+## Donate
+
+HyperIsland geliştirmesini destekleyin
+
+- **USDT / BNB (BSC · BEP-20)**
+- `0x60b625449F52FbFa7A1907DD8Ea4c04000080044`
